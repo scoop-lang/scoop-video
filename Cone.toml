@@ -1,8 +1,7 @@
 schema = 1
 
 [workspace]
-members = ["scoop.ui.video", "demo", "probes/ui"]
-default-members = ["demo"]
+members = ["scoop.ui.video"]
 
 [workspace.cone]
 group = "scoop"

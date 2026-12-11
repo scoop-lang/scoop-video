@@ -34,3 +34,12 @@ kind = "framework"
 [[native.libraries]]
 name = "CoreVideo"
 kind = "framework"
+
+[[examples]]
+path = "examples/demo"
+when = { os = "darwin" }
+
+
+[[examples]]
+path = "examples/ui"
+when = { os = "darwin" }
