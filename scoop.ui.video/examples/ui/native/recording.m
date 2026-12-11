@@ -1,4 +1,4 @@
-#import "../../../scoop.ui.video/native/recording.h"
+#import "../../../native/recording.h"
 
 @interface SVProbeRecording : NSObject <SVRecording>
 - (instancetype)initWithCSV:(NSString *)path capture:(NSString *)capture;

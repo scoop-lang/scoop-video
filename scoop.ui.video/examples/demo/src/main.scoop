@@ -1,4 +1,4 @@
-package scoop.video.demo
+package scoop.examples.video
 
 import scoop.platform.env.arguments
 import scoop.platform.fs.Path

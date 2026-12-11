@@ -7,11 +7,11 @@
 在 macOS 图形会话中，使用已安装的 Scoop 工具链，从仓库根目录运行。
 
 ```sh
-scoop run
-scoop run --release -- scoop.ui.video/tests/data/video.mp4
+scoop run --example demo --release
+scoop run --example demo --release -- scoop.ui.video/tests/data/video.mp4
 ```
 
-第一条命令打开带“打开视频…”按钮的窗口。第二条命令直接播放仓库内的一秒测试片，把路径换成自己的本地文件即可。按钮可以更换视频，画面左下角的控件支持暂停、继续和片尾重播。聚焦播放按钮后也可以按空格。文件打开失败时，窗口显示原因，可以重新选择。[Demo 源码](demo/src/main.scoop)
+第一条命令打开带“打开视频…”按钮的窗口。第二条命令直接播放仓库内的一秒测试片，把路径换成自己的本地文件即可。按钮可以更换视频，画面左下角的控件支持暂停、继续和片尾重播。聚焦播放按钮后也可以按空格。文件打开失败时，窗口显示原因，可以重新选择。[Demo 源码](scoop.ui.video/examples/demo/src/main.scoop)
 
 ## 在其他 UI 中使用
 
@@ -61,17 +61,22 @@ class CustomMovie(source: Path, scope: ComponentScope) : Component(scope) {
 
 ## 工作区与验证
 
+库的 groupId 为 `scoop`，示例的 groupId 为 `scoop.examples`。两个示例已登记在 `scoop.ui.video/Cone.toml`，可在工作区根使用 `--example demo`、`--example ui` 或 `--examples` 选择。
+
 | 成员 | 用途 |
 | --- | --- |
 | `scoop.ui.video` | 可被其他 Cone 依赖的库。封装原生播放器、双平面生命周期、着色器和 UI 绘制。 |
-| `demo` | 工作区默认运行的示例。使用组件库的公开接口、Scoop 按钮和系统文件选择器。 |
-| `probes/ui` | 挂载同一组件的 4K60 采集程序，负责固定采集窗口、CSV 和单帧 Metal capture。 |
+| `scoop.ui.video/examples/demo` | 通过 `--example demo` 选择的示例。使用组件库的公开接口、Scoop 按钮和系统文件选择器。 |
+| `scoop.ui.video/examples/ui` | 挂载同一组件的 4K60 采集程序，负责固定采集窗口、CSV 和单帧 Metal capture。 |
 
 ```sh
 scoop build --workspace --release
+scoop build --examples --release
 scoop test --workspace --release
 ```
 
 组件的窗口测试使用内置的 1 秒 H.264 测试片，覆盖初始暂停、播放控制、片尾重播、切换文件和打开失败回调。
+
+2026-12-12 使用 `~/.scoop` 的 Scoop `0.1.0-alpha.1`（`f8c910eb4a93`）在本机 macOS AArch64、release 模式验证：库及测试和两个登记示例检查通过，两个示例原生构建通过，两项库测试全部通过。原生采集示例由 `scoop build --example ui --release` 或 `make ui` 构建。
 
 独立 Skia 基线保存在 `probes/skia`。原始 trace 与日志保存在本机的 `artifacts/`，重录步骤和逐帧数据见两份实测记录。[UI 合成](docs/ui-trace.md) · [独立 Skia](docs/skia-trace.md)
