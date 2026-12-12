@@ -21,6 +21,7 @@ fun main() {
 private class Demo(initial: Path?, scope: ComponentScope) : Component(scope) {
     private val source = state(initial)
     private val error = state<String?>(None)
+    private val muted = state(false)
     private val files = scope.fileDialogController()
 
     private fun open() {
@@ -45,6 +46,7 @@ private class Demo(initial: Path?, scope: ComponentScope) : Component(scope) {
         val demo = this
         val path = source.value
         val message = error.value
+        val silent = muted.value
         return column {
             alignment = CrossAlignment.Stretch
             row {
@@ -52,6 +54,9 @@ private class Demo(initial: Path?, scope: ComponentScope) : Component(scope) {
                 spacing = 10.0
                 alignment = CrossAlignment.Center
                 button("打开视频…", { demo.open() }) { enabled = !demo.files.isPending }
+                button(if (silent) "取消静音" else "静音", { demo.muted.value = !demo.muted.value }) {
+                    enabled = path != None && message == None
+                }
                 if (message != None)
                     label(message!!)
                 else if (path != None) label(path!!.fileName?.decodeUtf8Lossy() ?: path!!.display())
@@ -60,6 +65,7 @@ private class Demo(initial: Path?, scope: ComponentScope) : Component(scope) {
                 item(
                     videoPlayer(path!!) {
                         autoFocus = true
+                        muted = silent
                         onError = { reason -> demo.error.value = Some(reason) }
                     }
                 ) {

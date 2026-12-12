@@ -1,0 +1,173 @@
+package scoop.examples.video.software
+
+import scoop.compiler.includeBytes
+import scoop.graphics.*
+import scoop.platform.fs.Path
+import scoop.platform.time.MonotonicTimeSource
+import scoop.test.*
+import scoop.time.Duration
+import scoop.ui.*
+import scoop.ui.video.*
+import scoop.window.*
+
+@Test(useProcess = true)
+private class SoftwarePlaybackTest {
+    @Test
+    fun slowCpuVideoDropsFramesAndDrawsBothOverlayKinds() {
+        exercise(Duration.milliseconds(200L), Duration.ZERO, true, "wall")
+    }
+
+    @Test
+    @Ignore("Requires a working default audio output device")
+    fun slowCpuAudioHoldsTheMediaClockAndCompletes() {
+        exercise(Duration.ZERO, Duration.milliseconds(40L), false, "audio")
+    }
+
+    @Test
+    @Ignore("Requires a working default audio output device")
+    fun slowCpuAudioCanCatchUpToTheWallClock() {
+        exercise(Duration.ZERO, Duration.milliseconds(100L), false, "wall")
+    }
+
+    @Test
+    @Ignore("Requires a working default audio output device")
+    fun customVideoLagPolicyCanHoldPcmConsumption() {
+        exercise(Duration.milliseconds(500L), Duration.ZERO, false, "video")
+    }
+
+    private fun exercise(videoDelay: Duration, audioDelay: Duration, muted: Boolean, mode: String) {
+        withClip(includeBytes("data/video-audio.mp4")) { path ->
+            val trial = SoftwarePlaybackTrial(path, videoDelay, audioDelay, muted, mode)
+            UiHost(
+                onRootError = { _, error ->
+                    trial.failure = Some(error)
+                    trial.owner!!.requestExit()
+                }
+            ) { host, active, event ->
+                when (event) {
+                    case Resumed -> {
+                        trial.owner = Some(active)
+                        active
+                            .setControlFlow(
+                                ControlFlow
+                                    .WaitUntil(
+                                        MonotonicTimeSource.now() + Duration.seconds(15L)
+                                    )
+                            )
+                        val window = active
+                            .createWindow(
+                                windowAttributes {
+                                    title = "FFmpeg CPU playback test"
+                                    level = WindowLevel.AlwaysOnTop
+                                }
+                            )
+                        host.attach(window, { scope -> SoftwarePlaybackView(trial, scope) })
+                    }
+
+                    case NewEvents(StartCause.Deadline) -> active.requestExit()
+                    else -> {}
+                }
+            }
+                .use { host -> Application().run(host) }
+            when (trial.failure) {
+                case Some(val error) -> throw error
+                case None -> {}
+            }
+            assertTrue(trial.finished, Some("FFmpeg playback did not finish"))
+            assertTrue(trial.sawVideo && trial.overlayDraws > 0L)
+            if (mode == "wall" && videoDelay > Duration.milliseconds(150L))
+                assertTrue(trial.player.droppedVideoFrames > 0L)
+            if (audioDelay > Duration.ZERO) assertTrue(trial.audioWaits > 0L)
+            if (mode == "video") assertTrue(trial.audioHolds > 0L)
+        }
+    }
+}
+
+private class SoftwarePlaybackTrial(
+    source: Path,
+    videoDelay: Duration,
+    audioDelay: Duration,
+    muted: Boolean,
+    mode: String
+) {
+    var owner: ActiveApplication? = None
+    var failure: Throwable? = None
+    var finished = false
+    var played = false
+    var sawVideo = false
+    var overlayDraws = 0L
+    var audioWaits = 0L
+    var audioHolds = 0L
+    val player = VideoController(
+        source, autoPlay = false, muted = muted,
+        videoDecoder = { context ->
+            AsyncVideoDecoder { SoftwareVideoReader(context.source, videoDelay) }
+        },
+        audioDecoder = { path -> AsyncAudioDecoder { SoftwareAudioReader(path, audioDelay) } },
+        syncPolicy = { context ->
+            if (mode == "wall")
+                wallClockSync(context)
+            else {
+                val choice = audioClockSync(context)
+                val video = context.videoTime ?: Duration.ZERO
+                val late = mode == "video" && choice.position > video + Duration.milliseconds(150L)
+                if (late) audioHolds += 1L
+                PlaybackSyncDecision(
+                    choice.position, choice.advancing && !late,
+                    choice.discardVideoBefore
+                )
+            }
+        }
+    )
+}
+
+private class SoftwarePlaybackView(
+    private val trial: SoftwarePlaybackTrial,
+    scope: ComponentScope
+) :
+    Component(scope) {
+    public override fun render(): View {
+        val view = this
+        val caption = element(Unit, { _, scope -> SoftwareOverlayView(scope) })
+        return videoPlayer(trial.player) {
+            showControls = false
+            overlays
+                .add(
+                    videoOverlay(
+                        { canvas, _ ->
+                            view.trial.overlayDraws += 1L
+                            canvas.drawRect(Rect(0.0, 0.0, 40.0, 20.0), Paint(Color(1.0, 0.0, 0.0)))
+                        },
+                        opacity = 0.5
+                    )
+                )
+            overlays.add(videoOverlay(caption, opacity = 0.8))
+            onFrame = { snapshot ->
+                if (snapshot.videoPosition != None) {
+                    view.trial.sawVideo = true
+                    if (!view.trial.played) {
+                        view.trial.played = true
+                        view.trial.player.play()
+                    }
+                }
+                if (snapshot.audioPending) view.trial.audioWaits += 1L
+            }
+            onEnded = {
+                assertEquals(VideoPlaybackState.Ended, view.trial.player.playbackState)
+                assertEquals(1.0, view.trial.player.progress)
+                view.trial.finished = true
+                view.trial.owner!!.requestExit()
+            }
+        }
+    }
+}
+
+private class SoftwareOverlayView(scope: ComponentScope) : Element<Unit>(scope) {
+    public override fun measure(context: MeasureContext, constraints: Constraints): LayoutResult<
+        Unit
+    > = LayoutResult(LayoutMetrics(constraints.constrain(Size(960.0, 540.0))), Unit)
+    public override fun scene(context: SceneContext, measured: Unit) {
+        context
+            .draw { paint -> paint.canvas.drawRect(Rect(0.0, 0.0, 10.0, 10.0), Paint(Color.White)) }
+    }
+}

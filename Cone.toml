@@ -9,3 +9,6 @@ version = "0.1.0"
 
 [workspace.dependencies]
 "scoop:scoop.ui.video" = { path = "scoop.ui.video", version = "0.1.0" }
+
+[overrides]
+"scoop:scoop.audio" = { path = "../scoop-base-cones/src/scoop.audio" }

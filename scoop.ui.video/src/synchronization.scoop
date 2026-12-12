@@ -1,0 +1,59 @@
+package scoop.ui.video
+
+import scoop.time.Duration
+
+/** Values observed before choosing this playback tick's media position. */
+public struct PlaybackSyncContext(
+    val wallTime: Duration,
+    val audioTime: Duration?,
+    val videoTime: Duration?,
+    val duration: Duration?,
+    val playing: Boolean,
+    val audioPending: Boolean,
+    val videoPending: Boolean,
+    val droppedVideoFrames: Long
+)
+
+/** The application chooses time, starvation behavior and late-frame handling. */
+public struct PlaybackSyncDecision(
+    val position: Duration,
+    val advancing: Boolean,
+    val discardVideoBefore: Duration,
+    val discardAudioBefore: Duration? = None,
+    val audioAdvancing: Boolean = advancing
+)
+
+public typealias VideoSyncPolicy = (PlaybackSyncContext) -> PlaybackSyncDecision
+
+/** Audio is authoritative while available; starvation holds the media clock. */
+public fun audioClockSync(context: PlaybackSyncContext): PlaybackSyncDecision {
+    val position = context.audioTime ?: context.wallTime
+    return PlaybackSyncDecision(
+        position, context.playing && !context.audioPending,
+        earlier(position, Duration.milliseconds(150L))
+    )
+}
+
+/** Keep presentation moving, discard late video and let PCM catch up without seeking its reader. */
+public fun wallClockSync(context: PlaybackSyncContext): PlaybackSyncDecision = PlaybackSyncDecision(
+    context.wallTime, context.playing,
+    earlier(context.wallTime, Duration.milliseconds(150L)),
+    Some(earlier(context.wallTime, Duration.milliseconds(100L)))
+)
+
+private fun earlier(position: Duration, tolerance: Duration): Duration = if (position > tolerance)
+    position - tolerance
+else
+    Duration.ZERO
+
+/** A UI-thread snapshot suitable for subtitles, controls and telemetry. */
+public struct VideoPlaybackSnapshot(
+    val position: Duration,
+    val duration: Duration?,
+    val videoPosition: Duration?,
+    val audioPosition: Duration?,
+    val state: VideoPlaybackState,
+    val videoPending: Boolean,
+    val audioPending: Boolean,
+    val droppedVideoFrames: Long
+)

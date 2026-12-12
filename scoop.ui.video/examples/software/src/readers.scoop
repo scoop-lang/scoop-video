@@ -1,0 +1,186 @@
+package scoop.examples.video.software
+
+import scoop.platform.fs.Path
+import scoop.platform.fs.withNativePath
+import scoop.platform.time.sleep
+import scoop.time.Duration
+import scoop.ui.video.*
+
+/** A real FFmpeg CPU reader; AsyncVideoDecoder supplies scheduling and drop handling. */
+public class SoftwareVideoReader public constructor(
+    source: Path,
+    private val delay: Duration = Duration.ZERO
+) : VideoReader {
+    private val decoder = SoftwareInput(source, false)
+    init {
+        decoder.check()
+    }
+    public override val duration: Duration? get() = decoder.duration
+    public override fun seek(position: Duration) {
+        decoder.seek(position)
+    }
+    public override fun read(): VideoDecodeResult {
+        if (delay > Duration.ZERO) sleep(delay)
+        @Unsafe {
+            val frame = readVideo(decoder.pointer())
+            if (frame.status == 0) return VideoDecodeResult.Ended
+            if (frame.status < 0) return VideoDecodeResult.Failed(decoder.error)
+            val pixels = MutableArray<Byte>(frame.width.toLong() * frame.height.toLong() * 4L) {
+                _
+                ->
+                0
+            }
+            val data = frame.pixels!!
+            for (i in 0L..<pixels.size)
+                pixels[i] = (data + i).load()
+            return VideoDecodeResult
+                .Frame(
+                    RgbaVideoFrame(
+                        frame.width, frame.height, pixels.toArray(),
+                        Duration.nanoseconds(frame.time)
+                    )
+                )
+        }
+    }
+    public override fun close() {
+        decoder.close()
+    }
+}
+
+/** FFmpeg audio decode and libswresample, independent of the system audio codec. */
+public class SoftwareAudioReader public constructor(
+    source: Path,
+    private val delay: Duration = Duration.ZERO
+) : AudioReader {
+    private val decoder = SoftwareInput(source, true)
+    public override val availability: AudioAvailability
+        get() = when (decoder.status) {
+            case 0 -> AudioAvailability.Present
+            case 1 -> AudioAvailability.Missing
+            else -> AudioAvailability.Failed(decoder.error)
+        }
+    public override val duration: Duration? get() = decoder.duration
+    public override fun seek(position: Duration) {
+        if (decoder.status == 0) decoder.seek(position)
+    }
+    public override fun read(): AudioReadResult {
+        if (decoder.status == 1) return AudioReadResult.Missing
+        if (decoder.status < 0) return AudioReadResult.Failed(decoder.error)
+        if (delay > Duration.ZERO) sleep(delay)
+        @Unsafe {
+            val frame = readAudio(decoder.pointer())
+            if (frame.status == 0) return AudioReadResult.Ended
+            if (frame.status < 0) return AudioReadResult.Failed(decoder.error)
+            val samples = MutableArray<Float>(frame.count.toLong() * 2L) { _ -> 0.0f }
+            val data = frame.samples!!
+            for (i in 0L..<samples.size)
+                samples[i] = (data + i).load()
+            return AudioReadResult
+                .Block(AudioPcmBlock(Duration.nanoseconds(frame.time), samples.toArray()))
+        }
+    }
+    public override fun close() {
+        decoder.close()
+    }
+}
+
+private class SoftwareInput(source: Path, audio: Boolean) : Closeable {
+    private var handle: Ptr<Unit>? = None
+    init {
+        @Unsafe {
+            handle = source
+                .withNativePath { path ->
+                    @Unsafe {
+                        return@withNativePath openInput(path, audio)
+                    }
+                }
+        }
+        if (handle == None)
+            throw IllegalStateException(Some("Could not allocate the FFmpeg decoder"))
+    }
+    val status: Int
+        get() {
+            @Unsafe {
+                return inputStatus(pointer())
+            }
+        }
+    val error: String
+        get() {
+            @Unsafe {
+                return String.fromCString(inputError(pointer()))
+            }
+        }
+    val duration: Duration?
+        get() {
+            @Unsafe {
+                val seconds = inputDuration(pointer())
+                return if (seconds < 0.0)
+                    None
+                else
+                    Some(Duration.nanoseconds((seconds * 1000000000.0).toLong()))
+            }
+        }
+    fun pointer(): Ptr<Unit> = handle ?:
+        throw IllegalStateException(Some("FFmpeg decoder is closed"))
+    fun check() {
+        if (status != 0) {
+            val message = if (status == 1) "No video track" else error
+            close()
+            throw IllegalStateException(Some(message))
+        }
+    }
+    fun seek(position: Duration) {
+        @Unsafe {
+            if (seekInput(pointer(), position.inWholeNanoseconds) < 0)
+                throw IllegalStateException(Some(error))
+        }
+    }
+    public override fun close() {
+        val input = handle ?: return
+        handle = None
+        @Unsafe {
+            closeInput(input)
+        }
+    }
+}
+
+@CLayout
+private struct SoftwareVideo(
+    val status: Int,
+    val width: Int,
+    val height: Int,
+    val time: Long,
+    val pixels: Ptr<Byte>?
+)
+
+@CLayout
+private struct SoftwareAudio(
+    val status: Int,
+    val count: Int,
+    val time: Long,
+    val samples: Ptr<Float>?
+)
+
+@Extern(name = "sv_software_open")
+private fun openInput(path: Ptr<Byte>, audio: Boolean): Ptr<Unit>?
+
+@Extern(name = "sv_software_status")
+private fun inputStatus(input: Ptr<Unit>): Int
+
+@Extern(name = "sv_software_error")
+private fun inputError(input: Ptr<Unit>): Ptr<Byte>
+
+@Extern(name = "sv_software_duration")
+private fun inputDuration(input: Ptr<Unit>): Double
+
+@Extern(name = "sv_software_seek")
+private fun seekInput(input: Ptr<Unit>, time: Long): Int
+
+@Extern(name = "sv_software_video")
+private fun readVideo(input: Ptr<Unit>): SoftwareVideo
+
+@Extern(name = "sv_software_audio")
+private fun readAudio(input: Ptr<Unit>): SoftwareAudio
+
+@Extern(name = "sv_software_close")
+private fun closeInput(input: Ptr<Unit>)

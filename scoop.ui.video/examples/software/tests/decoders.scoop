@@ -1,0 +1,164 @@
+package scoop.examples.video.software
+
+import scoop.compiler.includeBytes
+import scoop.graphics.*
+import scoop.platform.fs.*
+import scoop.platform.fs.Path
+import scoop.test.*
+import scoop.time.Duration
+import scoop.ui.video.*
+
+@Test
+private class SoftwareDecoderTest {
+    @Test
+    fun h264CpuFramesHaveTimestampsPixelsAndCanRestart() {
+        withClip(includeBytes("data/video.mp4")) { path ->
+            SoftwareVideoReader(path)
+                .use { reader ->
+                    assertEquals(Some(Duration.seconds(1L)), reader.duration)
+                    var previous = Duration.nanoseconds(-1L)
+                    for (index in 0..<12) {
+                        val frame = requireFrame(reader.read())
+                        try {
+                            assertEquals(Size(160.0, 90.0), frame.size)
+                            assertTrue(frame.position > previous)
+                            if (index == 0) {
+                                assertEquals(Duration.ZERO, frame.position)
+                                RasterSurface(160, 90)
+                                    .use { surface ->
+                                        surface
+                                            .draw { canvas ->
+                                                frame.draw(canvas, Rect(0.0, 0.0, 160.0, 90.0))
+                                            }
+                                        val pixels = surface.readPixels()
+                                        assertTrue((pixels[0L].toInt() and 255) in 100..150)
+                                        assertTrue((pixels[1L].toInt() and 255) < 20)
+                                        assertTrue((pixels[2L].toInt() and 255) > 240)
+                                    }
+                            }
+                            previous = frame.position
+                        } finally {
+                            frame.close()
+                        }
+                    }
+                    when (reader.read()) {
+                        case Ended -> {}
+                        else -> assertTrue(false)
+                    }
+                    reader.seek(Duration.ZERO)
+                    requireFrame(reader.read())
+                        .use { frame -> assertEquals(Duration.ZERO, frame.position) }
+                }
+        }
+    }
+
+    @Test
+    fun aacCpuAudioProducesStereo48kAndCanRestart() {
+        withClip(includeBytes("data/video-audio.mp4")) { path ->
+            SoftwareAudioReader(path)
+                .use { reader ->
+                    assertEquals(AudioAvailability.Present, reader.availability)
+                    var count = 0L
+                    var previous = Duration.nanoseconds(-1L)
+                    var independent = false
+                    while (true) {
+                        when (reader.read()) {
+                            case Block(val block) -> {
+                                assertTrue(block.position > previous)
+                                if (count == 0L) assertEquals(Duration.ZERO, block.position)
+                                previous = block.position
+                                count += block.samples.size / 2L
+                                for (i in 0L..<block.samples.size / 2L)
+                                    if (block.samples[i * 2L] != block.samples[i * 2L + 1L])
+                                        independent = true
+                            }
+
+                            case Ended -> break
+                            case Failed(val message) -> throw IllegalStateException(Some(message))
+                            case Missing -> assertTrue(false)
+                        }
+                    }
+                    assertEquals(48000L, count)
+                    assertTrue(independent)
+                    reader.seek(Duration.ZERO)
+                    assertEquals(Duration.ZERO, requireBlock(reader.read()).position)
+                }
+        }
+    }
+
+    @Test
+    fun mono44100ResamplesAndDrainsTheFinalSamples() {
+        withClip(includeBytes("data/mono44100.wav")) { path ->
+            SoftwareAudioReader(path)
+                .use { reader ->
+                    var count = 0L
+                    while (true) {
+                        when (reader.read()) {
+                            case Block(val block) -> {
+                                count += block.samples.size / 2L
+                                for (i in 0L..<block.samples.size / 2L) {
+                                    assertEquals(block.samples[i * 2L], block.samples[i * 2L + 1L])
+                                    assertTrue(block.samples[i * 2L] > 0.1f)
+                                }
+                            }
+
+                            case Ended -> break
+                            case Failed(val message) -> throw IllegalStateException(Some(message))
+                            case Missing -> assertTrue(false)
+                        }
+                    }
+                    assertEquals(480L, count)
+                }
+        }
+    }
+
+    @Test
+    fun missingAudioAndOpenFailureRemainDifferentResults() {
+        withClip(includeBytes("data/video.mp4")) { path ->
+            SoftwareAudioReader(path)
+                .use { reader ->
+                    assertEquals(AudioAvailability.Missing, reader.availability)
+                    when (reader.read()) {
+                        case Missing -> {}
+                        else -> assertTrue(false)
+                    }
+                }
+            val missing = path.parent!!.resolve(Path.fromString("missing.mp4"))
+            SoftwareAudioReader(missing)
+                .use { reader ->
+                    when (reader.availability) {
+                        case Failed(val message) -> assertTrue(message.byteLength > 0L)
+                        else -> assertTrue(false)
+                    }
+                    when (reader.read()) {
+                        case Failed(val message) -> assertTrue(message.byteLength > 0L)
+                        else -> assertTrue(false)
+                    }
+                }
+            assertFailsWith<IllegalStateException> { SoftwareVideoReader(missing) }
+        }
+    }
+}
+
+internal fun withClip(bytes: Array<Byte>, action: (Path) -> Unit) {
+    val directory = createTempDirectory(prefix = "software-video-")
+    try {
+        val path = directory.resolve(Path.fromString("clip"))
+        path.writeAllBytes(bytes)
+        action(path)
+    } finally {
+        directory.deleteRecursively()
+    }
+}
+
+private fun requireFrame(result: VideoDecodeResult): VideoFrame = when (result) {
+    case Frame(val frame) -> frame
+    case Failed(val message) -> throw IllegalStateException(Some(message))
+    else -> throw IllegalStateException(Some("Expected a CPU video frame"))
+}
+
+private fun requireBlock(result: AudioReadResult): AudioPcmBlock = when (result) {
+    case Block(val block) -> block
+    case Failed(val message) -> throw IllegalStateException(Some(message))
+    else -> throw IllegalStateException(Some("Expected CPU audio samples"))
+}

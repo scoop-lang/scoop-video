@@ -1,0 +1,58 @@
+package scoop.ui.video
+
+import scoop.graphics.Size
+import scoop.test.*
+import scoop.time.Duration
+
+@Test
+private class SynchronizationTest {
+    @Test
+    fun audioMasterHoldsStarvationAndWallClockCanCatchUp() {
+        val context = PlaybackSyncContext(
+            Duration.seconds(2L), Some(Duration.seconds(1L)),
+            Some(Duration.milliseconds(800L)), Some(Duration.seconds(3L)), true, true, true, 4L
+        )
+        val audio = audioClockSync(context)
+        assertEquals(Duration.seconds(1L), audio.position)
+        assertFalse(audio.advancing)
+        assertFalse(audio.audioAdvancing)
+        assertEquals(Duration.milliseconds(850L), audio.discardVideoBefore)
+        val wall = wallClockSync(context)
+        assertEquals(Duration.seconds(2L), wall.position)
+        assertTrue(wall.advancing)
+        assertTrue(wall.audioAdvancing)
+        assertEquals(Some(Duration.milliseconds(1900L)), wall.discardAudioBefore)
+    }
+
+    @Test
+    fun customPolicyCanHoldAudioWithoutHoldingVideo() {
+        val decision = PlaybackSyncDecision(
+            Duration.seconds(1L), true, Duration.ZERO,
+            audioAdvancing = false
+        )
+        assertTrue(decision.advancing)
+        assertFalse(decision.audioAdvancing)
+    }
+
+    @Test
+    fun silentClockAndPausedClock() {
+        val context = PlaybackSyncContext(
+            Duration.milliseconds(20L), None, None, None,
+            false, false, true, 0L
+        )
+        val choice = audioClockSync(context)
+        assertEquals(context.wallTime, choice.position)
+        assertFalse(choice.advancing)
+        assertEquals(Duration.ZERO, choice.discardVideoBefore)
+    }
+
+    @Test
+    fun sampleTimesRoundTripAndVideoGeometryFits() {
+        for (frame in [0L, 1L, 1024L, 47999L, 48000L, 24001L])
+            assertEquals(frame, audioFrame(frameTime(frame)))
+        val bounds = videoBounds(Size(200.0, 200.0), Size(160.0, 90.0))
+        assertEquals(200.0, bounds.width)
+        assertEquals(112.5, bounds.height)
+        assertEquals(43.75, bounds.y)
+    }
+}

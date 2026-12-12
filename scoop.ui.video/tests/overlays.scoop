@@ -1,0 +1,59 @@
+package scoop.ui.video
+
+import scoop.graphics.*
+import scoop.platform.fs.Path
+import scoop.test.*
+
+@Test
+private class VideoOverlayTest {
+    @Test
+    fun orderedOpacityBlendingAndIndependentCanvasState() {
+        val player = VideoController(Path.fromString("unused.mp4"), autoPlay = false)
+        val context = VideoOverlayContext(
+            player,
+            player.snapshot,
+            Size(4.0, 4.0),
+            Rect(0.0, 0.0, 4.0, 4.0)
+        )
+        val first = videoOverlay(
+            { canvas, _ ->
+                canvas.drawRect(Rect(0.0, 0.0, 4.0, 4.0), Paint(Color(1.0, 0.0, 0.0)))
+                canvas.translate(20.0, 0.0)
+            },
+            opacity = 0.5
+        )
+        val second = videoOverlay(
+            { canvas, _ -> canvas.drawRect(Rect(0.0, 0.0, 4.0, 4.0), Paint(Color(0.0, 0.0, 1.0))) },
+            opacity = 0.5
+        )
+        val third = videoOverlay(
+            { canvas, _ ->
+                canvas.drawRect(Rect(1.0, 1.0, 1.0, 1.0), Paint(Color.White, antiAlias = false))
+            }
+        )
+        RasterSurface(4, 4)
+            .use { surface ->
+                surface
+                    .draw { canvas ->
+                        canvas.clear(Color.Black)
+                        for (layer in [first, second, third])
+                            drawOverlay(canvas, layer, context)
+                    }
+                val pixels = surface.readPixels()
+                val red = pixels[0L].toInt() and 255
+                val blue = pixels[2L].toInt() and 255
+                assertTrue(red > 0 && blue > red)
+                assertEquals(255, pixels[3L].toInt() and 255)
+                val white = 20L
+                assertEquals(255, pixels[white].toInt() and 255)
+                assertEquals(255, pixels[white + 1L].toInt() and 255)
+                assertEquals(255, pixels[white + 2L].toInt() and 255)
+            }
+    }
+
+    @Test
+    fun invalidLayerOpacityIsRejected() {
+        for (opacity in [-0.1, 1.1, Double.NaN, Double.POSITIVE_INFINITY])
+            assertFailsWith<IllegalArgumentException> { videoOverlay({ _, _ -> }, opacity) }
+    }
+}

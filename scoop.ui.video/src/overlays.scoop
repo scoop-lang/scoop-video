@@ -1,0 +1,131 @@
+package scoop.ui.video
+
+import scoop.graphics.*
+import scoop.ui.*
+
+/** Per-frame geometry and media timing shared by independent overlay layers. */
+public struct VideoOverlayContext(
+    val controller: VideoController,
+    val snapshot: VideoPlaybackSnapshot,
+    val viewport: Size,
+    val videoBounds: Rect
+)
+
+public enum VideoOverlayContent {
+    Draw((Canvas, VideoOverlayContext) -> Unit), View(View)
+}
+
+/** One ordinary UI layer, drawn in declaration order with independent blending. */
+public class VideoOverlay public constructor(
+    public val content: VideoOverlayContent,
+    opacity: Double = 1.0,
+    public val blendMode: BlendMode = BlendMode.SrcOver
+) {
+    public val opacity: Double = opacity
+    init {
+        if (!opacity.isFinite() || opacity < 0.0 || opacity > 1.0)
+            throw IllegalArgumentException(Some("overlay opacity must be between zero and one"))
+    }
+}
+
+public fun videoOverlay(
+    draw: (Canvas, VideoOverlayContext) -> Unit,
+    opacity: Double = 1.0,
+    blendMode: BlendMode = BlendMode.SrcOver
+): VideoOverlay = VideoOverlay(
+    VideoOverlayContent.Draw(draw), opacity, blendMode
+)
+
+public fun videoOverlay(
+    view: View,
+    opacity: Double = 1.0,
+    blendMode: BlendMode = BlendMode.SrcOver
+): VideoOverlay = VideoOverlay(
+    VideoOverlayContent.View(view), opacity, blendMode
+)
+
+internal class VideoPresentation {
+    var current: VideoOverlayContext? = None
+}
+
+private struct OverlayInput(val layer: VideoOverlay, val presentation: VideoPresentation)
+
+internal fun overlayView(layer: VideoOverlay, presentation: VideoPresentation): View {
+    val children: Array<View> = when (layer.content) {
+        case View(val view) -> [view]
+        case Draw(_) -> []
+    }
+    return element(
+        OverlayInput(layer, presentation),
+        { props, scope -> OverlayView(props, scope) },
+        children
+    )
+}
+
+private class OverlayView(private val props: Props<OverlayInput>, scope: ComponentScope) :
+    Element<Unit>(scope) {
+    public override fun measure(context: MeasureContext, constraints: Constraints): LayoutResult<
+        Unit
+    > {
+        val size = constraints.constrain(Size(960.0, 540.0))
+        for (i in 0L..<context.childCount) {
+            context.measureChild(i, Constraints.tight(size))
+            context.placeChild(i, Point(0.0, 0.0))
+        }
+        return LayoutResult(LayoutMetrics(size), Unit)
+    }
+    public override fun scene(context: SceneContext, measured: Unit) {
+        val layer = props.value.layer
+        when (layer.content) {
+            case Draw(_) -> {
+                val presentation = props.value.presentation
+                context
+                    .draw { paint ->
+                        when (presentation.current) {
+                            case Some(val snapshot) -> drawOverlay(paint.canvas, layer, snapshot)
+                            case None -> {}
+                        }
+                    }
+            }
+
+            case View(_) -> {
+                context.save()
+                try {
+                    context.clipRect(Rect(0.0, 0.0, context.size.width, context.size.height))
+                    context.saveLayer(layer.opacity, blendMode = layer.blendMode)
+                    try {
+                        context.children()
+                    } finally {
+                        context.restore()
+                    }
+                } finally {
+                    context.restore()
+                }
+            }
+        }
+    }
+}
+
+internal fun drawOverlay(canvas: Canvas, layer: VideoOverlay, snapshot: VideoOverlayContext) {
+    when (layer.content) {
+        case Draw(val draw) ->
+            canvas
+                .withState { target ->
+                    val bounds = Rect(0.0, 0.0, snapshot.viewport.width, snapshot.viewport.height)
+                    target.clipRect(bounds)
+                    target
+                        .saveLayer(
+                            layer.opacity,
+                            blendMode = layer.blendMode,
+                            bounds = Some(bounds)
+                        )
+                    try {
+                        draw(target, snapshot)
+                    } finally {
+                        target.restore()
+                    }
+                }
+        case View(_) ->
+            throw IllegalArgumentException(Some("UI overlay content requires a mounted view"))
+    }
+}

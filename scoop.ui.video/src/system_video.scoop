@@ -1,0 +1,130 @@
+package scoop.ui.video
+
+import scoop.graphics.*
+import scoop.graphics.native.*
+import scoop.platform.fs.withNativePath
+import scoop.time.Duration
+
+/** AVFoundation's system decoder, presenting the original NV12 IOSurface on Metal. */
+public class SystemVideoDecoder public constructor(context: VideoDecoderContext) : VideoDecoder {
+    internal var native: Ptr<Unit>? = None
+    private val device = context.device ?:
+        throw GraphicsException("The system video decoder requires Metal")
+    private val program = ShaderProgram.compile(nv12Program)
+    private var revision = -1L
+
+    init {
+        try {
+            @Unsafe {
+                native = device
+                    .withNative { backend ->
+                        @Unsafe {
+                            return@withNative when (backend) {
+                                case Metal(val d, val q) ->
+                                    context
+                                        .source
+                                        .withNativePath { path ->
+                                            @Unsafe {
+                                                return@withNativePath openPlayer(
+                                                    d, q, path,
+                                                    context.notify.function, context.notify.context
+                                                )
+                                            }
+                                        }
+                                else -> None
+                            }
+                        }
+                    }
+            }
+            if (native == None) throw GraphicsException("Could not open the system video decoder")
+        } catch (error: Throwable) {
+            program.close()
+            throw error
+        }
+    }
+
+    public override val duration: Duration?
+        get() {
+            val player = native ?: return None
+            @Unsafe {
+                val frames = systemDuration(player)
+                return if (frames < 0L) None else Some(frameTime(frames))
+            }
+        }
+
+    public override fun poll(request: VideoDecodeRequest): VideoDecodeResult {
+        val player = native ?: return VideoDecodeResult.Ended
+        @Unsafe {
+            requestSystemTime(
+                player, audioFrame(request.position), request.playing,
+                revision != request.revision
+            )
+            revision = request.revision
+            val changed = beginFrame(player)
+            if (changed < 0) {
+                val message = playerError(player)
+                return VideoDecodeResult
+                    .Failed(
+                        if (message == None)
+                            "System video decode failed"
+                        else
+                            String.fromCString(message!!)
+                    )
+            }
+            if (changed == 0)
+                return if (systemVideoEnded(player) != 0)
+                    VideoDecodeResult.Ended
+                else
+                    VideoDecodeResult.Pending
+            val planes = framePlanes(player)
+            return VideoDecodeResult
+                .Frame(
+                    ShaderVideoFrame(
+                        bindFrame(device, program, planes),
+                        Size(planes.y.width.toDouble(), planes.y.height.toDouble()),
+                        secondsTime(systemFrameTime(player))
+                    )
+                )
+        }
+    }
+
+    public override fun close() {
+        val player = native ?: return
+        native = None
+        @Unsafe {
+            closePlayer(player)
+        }
+        program.close()
+    }
+}
+
+private class ShaderVideoFrame(
+    private val shader: Shader,
+    public override val size: Size,
+    public override val position: Duration
+) : VideoFrame {
+    private val paint = Paint(Color.White, antiAlias = false)
+    public override fun draw(canvas: Canvas, destination: Rect) {
+        canvas
+            .withState { child ->
+                child.translate(destination.x, destination.y)
+                child.scale(destination.width / size.width, destination.height / size.height)
+                child.drawRect(Rect(0.0, 0.0, size.width, size.height), paint, Some(shader))
+            }
+    }
+    public override fun close() {
+        shader.close()
+    }
+}
+
+@Extern(name = "sv_request_time")
+private fun requestSystemTime(player: Ptr<Unit>, frame: Long, playing: Boolean, seek: Boolean)
+
+@Extern(name = "sv_frame_time")
+private fun systemFrameTime(player: Ptr<Unit>): Double
+
+@Extern(name = "sv_video_ended")
+private fun systemVideoEnded(player: Ptr<Unit>): Int
+
+@Extern(name = "sv_duration_frames")
+private fun systemDuration(player: Ptr<Unit>): Long

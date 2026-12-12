@@ -1,0 +1,175 @@
+package scoop.ui.video
+
+import scoop.compiler.includeBytes
+import scoop.platform.fs.*
+import scoop.platform.time.MonotonicTimeSource
+import scoop.platform.time.elapsedNow
+import scoop.platform.time.sleep
+import scoop.test.*
+import scoop.time.Duration
+
+@Test
+private class AudioDecoderTest {
+    @Test
+    fun stereoAacTimelineAndRestart() {
+        val directory = createTempDirectory(prefix = "scoop-video-audio-")
+        try {
+            val path = directory.resolve(Path.fromString("双声道 video.mp4"))
+            path.writeAllBytes(includeBytes("data/video-audio.mp4"))
+            SystemAudioDecoder(path)
+                .use { reader ->
+                    assertEquals(1, ready(reader))
+                    val whole = decoded(reader, 0L)
+                    assertEquals(48000L, whole.frames)
+                    assertTrue(whole.leftEnergy > 1.0)
+                    assertTrue(whole.rightEnergy > 1.0)
+                    assertTrue(
+                        whole.difference > 1.0,
+                        Some("Stereo channels must remain independent")
+                    )
+                    reader.stop()
+                    val second = decoded(reader, 24000L)
+                    assertEquals(24000L, second.frames)
+                    assertTrue(second.leftEnergy > 0.5)
+                    val replay = decoded(reader, 0L)
+                    assertEquals(whole.frames, replay.frames)
+                    assertEquals(whole.head.size, replay.head.size)
+                    for (i in 0L..<whole.head.size)
+                        assertEquals(whole.head[i], replay.head[i])
+                }
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun mono44100ResamplesToStereo48000() {
+        val directory = createTempDirectory(prefix = "scoop-video-mono-")
+        try {
+            val path = directory.resolve(Path.fromString("mono.wav"))
+            path.writeAllBytes(includeBytes("data/mono44100.wav"))
+            SystemAudioDecoder(path)
+                .use { reader ->
+                    assertEquals(1, ready(reader))
+                    val result = decoded(reader, 0L)
+                    assertEquals(480L, result.frames)
+                    assertEquals(0.0, result.difference)
+                    // Exclude the resampler's startup filter transient.
+                    for (i in 80L..<result.head.size) {
+                        val sample = result.head[i]
+                        assertTrue(
+                            sample > 0.24f && sample < 0.26f,
+                            Some(f"Expected the resampled mono level, got ${sample}")
+                        )
+                    }
+                }
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun noAudioAndMissingSource() {
+        val directory = createTempDirectory(prefix = "scoop-video-silent-")
+        try {
+            val path = directory.resolve(Path.fromString("silent.mp4"))
+            path.writeAllBytes(includeBytes("data/video.mp4"))
+            SystemAudioDecoder(path).use { reader -> assertEquals(2, ready(reader)) }
+            SystemAudioDecoder(directory.resolve(Path.fromString("missing.mp4")))
+                .use { reader ->
+                    assertEquals(-1, ready(reader))
+                    assertTrue(decoderError(reader).byteLength > 0L)
+                }
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun restartDiscardsOutstandingRead() {
+        val directory = createTempDirectory(prefix = "scoop-video-restart-")
+        try {
+            val path = directory.resolve(Path.fromString("audio.mp4"))
+            path.writeAllBytes(includeBytes("data/video-audio.mp4"))
+            SystemAudioDecoder(path)
+                .use { reader ->
+                    assertEquals(1, ready(reader))
+                    reader.start(Duration.ZERO)
+                    reader.stop()
+                    assertEquals(24000L, decoded(reader, 24000L).frames)
+                    reader.start(Duration.ZERO)
+                    reader.close()
+                    reader.close()
+                }
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+}
+
+private fun ready(reader: AudioDecoder): Int {
+    val began = MonotonicTimeSource.markNow()
+    while (decoderStatus(reader) == 0 && began.elapsedNow() < Duration.seconds(3L))
+        sleep(Duration.milliseconds(1L))
+    assertTrue(decoderStatus(reader) != 0, Some("Timed out loading audio tracks"))
+    return decoderStatus(reader)
+}
+
+private struct DecodedAudio(
+    val frames: Long,
+    val leftEnergy: Double,
+    val rightEnergy: Double,
+    val difference: Double,
+    val head: Array<Float>
+)
+
+private fun decoded(reader: AudioDecoder, start: Long): DecodedAudio {
+    val samples = MutableArray<Float>(4096L) { _ -> 0.0f }
+    val head = ArrayList<Float>()
+    var frame = start
+    var leftEnergy = 0.0
+    var rightEnergy = 0.0
+    var difference = 0.0
+    val began = MonotonicTimeSource.markNow()
+    reader.start(frameTime(start))
+    while (true) {
+        assertTrue(began.elapsedNow() < Duration.seconds(5L), Some("Timed out decoding audio"))
+        val(time, count) = when (reader.poll(samples)) {
+            case Pending -> {
+                sleep(Duration.milliseconds(1L));
+                continue
+            }
+
+            case Ended -> break
+            case Failed(val message) -> throw IllegalStateException(Some(message))
+            case Samples(val time, val count) -> (time, count)
+        }
+        assertTrue(count > 0 && count <= 2048)
+        assertEquals(frameTime(frame), time, Some("Decoded PCM must keep its media timestamps"))
+        for (i in 0L..<count.toLong()) {
+            val left = samples[i * 2L].toDouble()
+            val right = samples[i * 2L + 1L].toDouble()
+            leftEnergy += left * left
+            rightEnergy += right * right
+            difference += (left - right) * (left - right)
+            if (head.size < 256L) {
+                head.add(samples[i * 2L])
+                head.add(samples[i * 2L + 1L])
+            }
+        }
+        frame += count.toLong()
+    }
+    return DecodedAudio(frame - start, leftEnergy, rightEnergy, difference, head.toArray())
+}
+
+private fun decoderStatus(reader: AudioDecoder): Int = when (reader.availability) {
+    case Pending -> 0
+    case Present -> 1
+    case Missing -> 2
+    case Failed(_) -> -1
+}
+
+private fun decoderError(reader: AudioDecoder): String = when (reader.availability) {
+    case Failed(val message) -> message
+    else -> "Audio decoder failed"
+}

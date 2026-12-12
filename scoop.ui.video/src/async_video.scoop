@@ -1,0 +1,206 @@
+package scoop.ui.video
+
+import scoop.platform.concurrent.ConditionVariable
+import scoop.platform.concurrent.Mutex
+import scoop.platform.concurrent.Thread
+import scoop.time.Duration
+
+/** Runs a blocking reader off the UI thread, with one ready and one future frame. */
+public class AsyncVideoDecoder public constructor(create: () -> VideoReader) : VideoDecoder {
+    private val lock = Mutex()
+    private val changed = ConditionVariable(lock)
+    private var request = VideoDecodeRequest(Duration.ZERO, false, 0L, Duration.ZERO)
+    private var tick = 0L
+    private var stopped = false
+    private var ready: VideoFrame? = None
+    private var readyRevision = -1L
+    private var appliedRevision = -1L
+    private var total: Duration? = None
+    private var ended = false
+    private var problem: String? = None
+    private var skipped = 0L
+
+    private val worker = Thread.start { run(create) }
+
+    public override val duration: Duration? get() = lock.withLock { total }
+    public override fun discardedFrames(): Long = lock.withLock { skipped }
+
+    public override fun poll(request: VideoDecodeRequest): VideoDecodeResult = lock
+        .withLock {
+            if (stopped) return@withLock VideoDecodeResult.Ended
+            this.request = request
+            tick += 1L
+            changed.broadcast()
+            val error = problem
+            if (error != None) return@withLock VideoDecodeResult.Failed(error!!)
+            val frame = ready
+            if (frame?.position != None && readyRevision == request.revision) {
+                ready = None
+                return@withLock VideoDecodeResult.Frame(frame!!)
+            }
+            if (ended && appliedRevision == request.revision)
+                VideoDecodeResult.Ended
+            else
+                VideoDecodeResult.Pending
+        }
+
+    private fun run(create: () -> VideoReader) {
+        var reader: VideoReader? = None
+        var future: VideoFrame? = None
+        var revision = -1L
+        var previous: Duration? = None
+        try {
+            val source = create()
+            reader = Some(source)
+            val duration = source.duration
+            lock.withLock { total = duration }
+            while (true) {
+                val expectedRevision = revision
+                val upcoming = future
+                val next = lock
+                    .withLock {
+                        while (
+                            !stopped &&
+                                request.revision ==
+                                expectedRevision &&
+                                (
+                                    (!request.playing && ready?.position != None) ||
+                                        (
+                                            (ended || upcoming?.position != None) &&
+                                                (
+                                                    ended ||
+                                                        (
+                                                            request.playing &&
+                                                                upcoming!!.position >
+                                                                request.position
+                                                        )
+                                                )
+                                        )
+                                )
+                        ) {
+                            changed.await()
+                        }
+                        request
+                    }
+                if (lock.withLock { stopped }) break
+                if (next.revision != revision) {
+                    future?.close()
+                    future = None
+                    val old = lock
+                        .withLock {
+                            val frame = ready
+                            ready = None
+                            ended = false
+                            frame
+                        }
+                    old?.close()
+                    source.seek(next.position)
+                    revision = next.revision
+                    val decodedRevision = revision
+                    lock.withLock { appliedRevision = decodedRevision }
+                    previous = None
+                }
+                val result = when (future) {
+                    case Some(val frame) -> {
+                        future = None
+                        VideoDecodeResult.Frame(frame)
+                    }
+
+                    case None -> source.read()
+                }
+                val length = source.duration
+                lock.withLock { total = length }
+                when (result) {
+                    case Frame(val frame) -> {
+                        if (previous != None && frame.position <= previous!!) {
+                            frame.close()
+                            throw IllegalStateException(
+                                Some("Video reader timestamps must advance")
+                            )
+                        }
+                        previous = Some(frame.position)
+                        val current = lock.withLock { request }
+                        if (lock.withLock { stopped } || current.revision != revision) {
+                            frame.close()
+                        } else if (frame.position < current.discardBefore) {
+                            frame.close()
+                            lock.withLock { skipped += 1L }
+                        } else if (current.playing && frame.position > current.position) {
+                            future = Some(frame)
+                            // Reconsider this same frame after the requested time advances.
+                            previous = None
+                        } else {
+                            val decodedRevision = revision
+                            val old = lock
+                                .withLock {
+                                    if (stopped || request.revision != decodedRevision)
+                                        return@withLock Some(frame)
+                                    val before = ready
+                                    ready = Some(frame)
+                                    readyRevision = decodedRevision
+                                    before
+                                }
+                            if (old?.position != None) {
+                                old!!.close()
+                                lock.withLock { skipped += 1L }
+                            }
+                        }
+                    }
+
+                    case Pending ->
+                        lock
+                            .withLock {
+                                val observed = tick
+                                while (!stopped && tick == observed)
+                                    changed.await()
+                            }
+
+                    case Ended -> {
+                        val decodedRevision = revision
+                        lock
+                            .withLock {
+                                if (!stopped && request.revision == decodedRevision) ended = true
+                                Unit
+                            }
+                    }
+
+                    case Failed(val message) -> {
+                        val decodedRevision = revision
+                        val terminal = lock
+                            .withLock {
+                                if (!stopped && request.revision == decodedRevision) {
+                                    problem = Some(message)
+                                    true
+                                } else
+                                    false
+                            }
+                        if (terminal) break
+                    }
+                }
+            }
+        } catch (error: Throwable) {
+            lock
+                .withLock {
+                    if (!stopped) problem = Some(decoderProblem(error));
+                    Unit
+                }
+        } finally {
+            future?.close()
+            reader?.close()
+        }
+    }
+
+    public override fun close() {
+        val old: VideoFrame? = lock
+            .withLock {
+                if (stopped) return@withLock None
+                stopped = true
+                val frame = ready
+                ready = None
+                changed.broadcast()
+                frame
+            }
+        old?.close()
+        worker.dispose()
+    }
+}

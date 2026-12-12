@@ -17,4 +17,22 @@ private class VideoControllerTest {
         player.pause()
         assertEquals(VideoPlaybackState.Paused, player.playbackState)
     }
+
+    @Test
+    fun audioSettingsBeforeMount() {
+        val path = Path.fromString("audio.mp4")
+        val player = VideoController(path, autoPlay = false, volume = 0.25, muted = true)
+        assertEquals(0.25, player.volume)
+        assertTrue(player.muted)
+        player.volume = 0.0
+        player.muted = false
+        assertEquals(0.0, player.volume)
+        assertFalse(player.muted)
+        assertEquals(VideoPlaybackState.Paused, player.playbackState)
+        for (gain in [-0.1, 1.1, Double.NaN, Double.POSITIVE_INFINITY]) {
+            assertFailsWith<IllegalArgumentException> { VideoController(path, volume = gain) }
+            assertFailsWith<IllegalArgumentException> { player.volume = gain }
+            assertEquals(0.0, player.volume)
+        }
+    }
 }
