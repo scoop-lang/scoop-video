@@ -1,0 +1,192 @@
+package scoop.ui.video
+
+import scoop.audio.*
+import scoop.time.Duration
+
+/** Owns device output independently of the selected audio and video decoders. */
+internal class VideoAudio(
+    private val model: VideoController,
+    private val create: AudioDecoderFactory
+) :
+    Closeable {
+    private var decoder: AudioDecoder? = None
+    private var output: AudioOutput? = None
+    private var stream: AudioStream? = None
+    private val samples = MutableArray<Float>(4096L) { _ -> 0.0f }
+    private val scaled = MutableArray<Float>(4096L) { _ -> 0.0f }
+    private val silence = Array<Float>(4096L) { _ -> 0.0f }
+    private var origin = 0L
+    private var submitted = 0L
+    private var consumed = 0L
+    private var pendingFrame = 0L
+    private var pendingCount = 0L
+    private var pendingOffset = 0L
+    private var previousEnd: Long? = None
+    private var eof = false
+    private var missing = false
+    private var waiting = false
+    private var advancing = false
+
+    val position: Duration?
+        get() {
+            when (stream) {
+                case None -> return None;
+                case Some(_) -> {}
+            }
+            if (eof && consumed == submitted && model.duration == None) return None
+            return Some(frameTime(origin + consumed))
+        }
+    val pending: Boolean get() = !model.muted && !missing && waiting
+    val ended: Boolean
+        get() = missing || (eof && consumed == submitted)
+
+    fun mute() {
+        pause()
+        output?.close()
+        output = None
+    }
+
+    fun pump() {
+        if (model.muted || missing || !model.startPlaying) {
+            waiting = false;
+            return
+        }
+        val reader = decoder ?: create(model.source)
+        decoder = Some(reader)
+        when (reader.availability) {
+            case Pending -> {
+                waiting = true;
+                return
+            }
+
+            case Missing -> {
+                missing = true;
+                waiting = false;
+                return
+            }
+
+            case Failed(val error) -> throw AudioException(error)
+            case Present -> {}
+        }
+        val pcm = when (stream) {
+            case Some(val active) -> active
+
+            case None -> {
+                origin = audioFrame(model.position)
+                submitted = 0L
+                consumed = 0L
+                pendingCount = 0L
+                pendingOffset = 0L
+                previousEnd = None
+                eof = false
+                reader.start(frameTime(origin))
+                val device = output ?: AudioOutput.open()
+                output = Some(device)
+                val active = device.openStream(4800)
+                stream = Some(active)
+                advancing = true
+                active
+            }
+        }
+        val limit: Long? = when (model.duration) {
+            case Some(val time) -> Some(audioFrame(time))
+            case None -> None
+        }
+        while (limit == None || origin + submitted < limit!!) {
+            val next = origin + submitted
+            if (pendingCount == pendingOffset && !eof) {
+                when (reader.poll(samples)) {
+                    case Pending -> break
+                    case Ended -> eof = true
+                    case Failed(val message) -> throw AudioException(message)
+
+                    case Samples(val time, val count) -> {
+                        if (count <= 0 || count > 2048)
+                            throw AudioException(
+                                "Audio decoder returned an invalid PCM frame count"
+                            )
+                        pendingFrame = audioFrame(time)
+                        pendingCount = count.toLong()
+                        pendingOffset = 0L
+                        val end = pendingFrame + pendingCount
+                        if (previousEnd != None && end <= previousEnd!!)
+                            throw AudioException("Audio decoder timestamps did not advance")
+                        previousEnd = Some(end)
+                    }
+                }
+            }
+            if (eof && limit == None) break
+            if (!eof && pendingFrame + pendingOffset < next) {
+                pendingOffset += minimum(
+                    next - pendingFrame - pendingOffset,
+                    pendingCount - pendingOffset
+                )
+                if (pendingOffset == pendingCount) continue
+            }
+            val gap = if (eof) limit!! - next else pendingFrame + pendingOffset - next
+            val count = if (limit == None) 2048L else minimum(2048L, limit!! - next)
+            val written = if (gap > 0L)
+                pcm.tryWrite(silence, 0L, minimum(count, gap))
+            else {
+                val take = minimum(count, pendingCount - pendingOffset)
+                val gain = model.volume.toFloat()
+                for (i in 0L..<take * 2L)
+                    scaled[i] = samples[pendingOffset * 2L + i] * gain
+                val accepted = pcm.tryWrite(scaled, 0L, take)
+                pendingOffset += accepted
+                accepted
+            }
+            if (written == 0L) break
+            submitted += written
+        }
+        consumed = pcm.consumedFrames
+        waiting = consumed == submitted && !eof
+    }
+
+    /** Drop stale queued PCM without restarting a slow reader on every tick. */
+    fun catchUp(before: Duration) {
+        val pcm = stream ?: return
+        val target = audioFrame(before)
+        if (target <= origin + consumed) return
+        stream = None
+        pcm.close()
+        val device = output ?: return
+        origin = target
+        submitted = 0L
+        consumed = 0L
+        stream = Some(device.openStream(4800))
+        advancing = true
+    }
+
+    fun setAdvancing(value: Boolean) {
+        val pcm = stream ?: return
+        if (advancing == value) return
+        if (value) pcm.resume() else pcm.pause()
+        advancing = value
+    }
+
+    fun pause() {
+        val pcm = stream
+        stream = None
+        advancing = false
+        pcm?.close()
+        decoder?.stop()
+        waiting = false
+    }
+
+    public override fun close() {
+        try {
+            pause()
+        } finally {
+            try {
+                output?.close();
+                output = None
+            } finally {
+                decoder?.close()
+                decoder = None
+            }
+        }
+    }
+}
+
+private fun minimum(left: Long, right: Long): Long = if (left < right) left else right

@@ -2,36 +2,38 @@ package scoop.ui.video
 
 import scoop.graphics.*
 import scoop.graphics.native.*
-import scoop.platform.fs.withNativePath
+import scoop.platform.time.MonotonicTimeSource
 import scoop.surface.*
+import scoop.time.Duration
 import scoop.ui.*
 
 internal class VideoView(private val props: Props<VideoInput>, scope: ComponentScope) :
     Element<Unit>(scope) {
-    private var model = props.value.controller ?: VideoController(props.value.source)
-    private var attached = false
+    private var model = props.value.controller ?: pathController(props.value)
     private var supplied = props.value.controller
+    private var attached = false
+    private var opened = false
     private var device: GpuDevice? = None
     private var notify: ForeignCallback<(Ptr<Unit>) -> Int>? = None
-    private var shader: Shader? = None
-    private var imageSize = Size(1.0, 1.0)
-    private val program = scope.resource { ShaderProgram.compile(nv12Program) }
     private val controls = PlaybackControls(scope, { model.toggle() })
-    private val white = Paint(Color.White, antiAlias = false)
     private val black = Paint(Color.Black, antiAlias = false)
+    private val timer = scope.createDeadline { scope.requestFrame() }
     private var reportedEnd = false
     private var reportedError = false
 
     public override fun onMount() {
         model.attach()
+        model.wake = { scope.requestFrame() }
         attached = true
         @Unsafe {
             notify = Some(
-                foreignCallback<(Ptr<Unit>) -> Int>({ wake() }, 0, ForeignCallbackMode.Reusable)
+                foreignCallback<(Ptr<Unit>) -> Int>(
+                    { wake() }, 0,
+                    ForeignCallbackMode.Reusable
+                )
             )
         }
-        val options = props.value.options
-        controls.enable(options.showControls, options.autoFocus)
+        controls.enable(props.value.options.showControls, props.value.options.autoFocus)
     }
 
     public override fun update(): UiInvalidation {
@@ -42,22 +44,31 @@ internal class VideoView(private val props: Props<VideoInput>, scope: ComponentS
             else -> true
         }
         if (replace) {
-            val next = input.controller ?: VideoController(input.source)
+            val next = input.controller ?: pathController(input)
             next.attach()
             reset()
             model = next
+            model.wake = { scope.requestFrame() }
             attached = true
             supplied = input.controller
         }
+        when (input.controller) {
+            case None -> {
+                model.volume = input.options.volume
+                model.muted = input.options.muted
+                model.syncPolicy = input.options.syncPolicy
+            }
+
+            case Some(_) -> {}
+        }
         controls.enable(input.options.showControls, false)
-        return UiInvalidation.Scene
+        return UiInvalidation.Layout
     }
 
     private fun reset() {
         if (attached) model.detach()
         attached = false
-        shader?.close()
-        shader = None
+        opened = false
         reportedEnd = false
         reportedError = false
     }
@@ -79,24 +90,10 @@ internal class VideoView(private val props: Props<VideoInput>, scope: ComponentS
 
     private fun wake(): Int {
         if (!scope.isMounted) return 0
-        scope
-            .dispatch {
-                scope.requestFrame()
-                val current = model
-                if (current.playbackState != VideoPlaybackState.Ended)
-                    reportedEnd = false
-                else if (!reportedEnd) {
-                    reportedEnd = true
-                    deliver(current) { options ->
-                        if (current.playbackState == VideoPlaybackState.Ended) options.onEnded()
-                    }
-                }
-            }
+        scope.dispatch { scope.requestFrame() }
         return 1
     }
 
-    // A client callback can change UI state or replace this player. Deliver after the
-    // native callback or frame submission has returned, only to the same mounted source.
     private fun deliver(current: VideoController, action: (VideoPlayerOptions) -> Unit) {
         scope
             .application
@@ -107,89 +104,39 @@ internal class VideoView(private val props: Props<VideoInput>, scope: ComponentS
             }
     }
 
-    @Unsafe
-    private fun open(canvas: Canvas): Ptr<Unit>? {
-        val gpu = device ?:
-            canvas.gpuDevice() ?:
-            throw GraphicsException("The video Canvas requires Metal")
-        device = Some(gpu)
-        val callback = notify!!
-        val p = gpu
-            .withNative { backend ->
-                @Unsafe {
-                    return@withNative when (backend) {
-                        case Metal(val d, val q) ->
-                            model
-                                .source
-                                .withNativePath { path ->
-                                    @Unsafe {
-                                        return@withNativePath openPlayer(
-                                            d,
-                                            q,
-                                            path,
-                                            model.startPlaying,
-                                            callback.function,
-                                            callback.context
-                                        )
-                                    }
-                                }
-                        else -> None
-                    }
-                }
-            }
-        if (p == None) model.failure = Some("Could not open the video on the Metal device")
-        model.native = p
-        return p
-    }
-
-    @Unsafe
     private fun paintVideo(canvas: Canvas, extent: Size) {
         canvas.drawRect(Rect(0.0, 0.0, extent.width, extent.height), black)
-        if (model.failure != None) return
-        val p = model.native ?: open(canvas) ?: return
-        val changed = beginFrame(p)
-        if (changed < 0) {
-            val message = playerError(p)
-            model.failure = Some(
-                if (message == None)
-                    "Could not obtain an NV12 frame"
-                else
-                    String.fromCString(message!!)
-            )
-            return
+        if (!opened) {
+            when (device) {
+                case None -> device = canvas.gpuDevice();
+                case Some(_) -> {}
+            }
+            model.open(VideoDecoderContext(model.source, device, notify!!))
+            opened = true
         }
-        if (changed > 0) {
-            val planes = framePlanes(p)
-            val next = bindFrame(device!!, program, planes)
-            shader?.close()
-            shader = Some(next)
-            imageSize = Size(planes.y.width.toDouble(), planes.y.height.toDouble())
-        }
-        val video = shader ?: return
-        val sx = extent.width / imageSize.width
-        val sy = extent.height / imageSize.height
-        val scale = if (sx < sy) sx else sy
-        canvas
-            .translate(
-                (extent.width - imageSize.width * scale) / 2.0,
-                (extent.height - imageSize.height * scale) / 2.0
-            )
-        canvas.scale(scale, scale)
-        canvas.drawRect(Rect(0.0, 0.0, imageSize.width, imageSize.height), white, Some(video))
+        model.tick(MonotonicTimeSource.now())
+        val bounds = videoBounds(extent, model.imageSize)
+        props.value.presentation.current = Some(
+            VideoOverlayContext(model, model.snapshot, extent, bounds)
+        )
+        model.draw(canvas, bounds)
     }
 
     public override fun measure(context: MeasureContext, constraints: Constraints): LayoutResult<
         Unit
-    > = LayoutResult(LayoutMetrics(constraints.constrain(Size(960.0, 540.0))), Unit)
+    > {
+        val size = constraints.constrain(Size(960.0, 540.0))
+        for (i in 0L..<context.childCount) {
+            context.measureChild(i, Constraints.tight(size))
+            context.placeChild(i, Point(0.0, 0.0))
+        }
+        return LayoutResult(LayoutMetrics(size), Unit)
+    }
 
     public override fun scene(context: SceneContext, measured: Unit) {
         val extent = context.size
-        context
-            .draw { paint ->
-                @Unsafe {
-                    paintVideo(paint.canvas, extent)
-                }
-            }
+        context.draw { paint -> paintVideo(paint.canvas, extent) }
+        context.children()
         if (props.value.options.showControls) controls.draw(context, model)
         val drawn = model
         context
@@ -201,9 +148,8 @@ internal class VideoView(private val props: Props<VideoInput>, scope: ComponentS
                             completeFrame(p!!, completion.submission == FrameSubmission.Accepted)
                         when (notify) {
                             case Some(val callback) -> {
-                                val problem = foreignCallbackFailure(callback)
-                                when (problem) {
-                                    case Some(val cause) -> throw cause;
+                                when (foreignCallbackFailure(callback)) {
+                                    case Some(val cause) -> throw cause
                                     case None -> {}
                                 }
                             }
@@ -211,12 +157,31 @@ internal class VideoView(private val props: Props<VideoInput>, scope: ComponentS
                             case None -> {}
                         }
                     }
+                    val snapshot = drawn.snapshot
+                    deliver(drawn) { options -> options.onFrame(snapshot) }
+                    if (snapshot.state == VideoPlaybackState.Ended && !reportedEnd) {
+                        reportedEnd = true
+                        deliver(drawn) { options ->
+                            if (drawn.playbackState == VideoPlaybackState.Ended) options.onEnded()
+                        }
+                    } else if (snapshot.state != VideoPlaybackState.Ended) reportedEnd = false
                     val error = drawn.failure
                     if (error != None && !reportedError) {
                         reportedError = true
                         deliver(drawn) { options -> options.onError(error!!) }
                     }
+                    if (drawn.needsTick)
+                        timer.schedule(MonotonicTimeSource.now() + Duration.milliseconds(16L))
                 }
             }
     }
+}
+
+internal fun videoBounds(extent: Size, image: Size): Rect {
+    val sx = extent.width / image.width
+    val sy = extent.height / image.height
+    val scale = if (sx < sy) sx else sy
+    val width = image.width * scale
+    val height = image.height * scale
+    return Rect((extent.width - width) / 2.0, (extent.height - height) / 2.0, width, height)
 }

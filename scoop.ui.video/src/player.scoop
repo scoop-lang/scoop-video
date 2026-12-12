@@ -1,98 +1,325 @@
 package scoop.ui.video
 
+import scoop.graphics.*
 import scoop.platform.fs.Path
+import scoop.platform.time.MonotonicInstant
+import scoop.platform.time.MonotonicTimeSource
+import scoop.time.Duration
 import scoop.ui.*
 
-/** Playback of a single local source on the UI thread. */
 public enum VideoPlaybackState {
     Playing, Paused, Ended, Failed
 }
 
-/** Keep the controller in the parent when providing custom controls. Each mount starts at the beginning. */
-public class VideoController public constructor(public val source: Path, autoPlay: Boolean = true) {
+/** UI-thread playback, with independently selected decoders and synchronization. */
+public class VideoController public constructor(
+    public val source: Path,
+    autoPlay: Boolean = true,
+    volume: Double = 1.0,
+    muted: Boolean = false,
+    private val videoDecoder: VideoDecoderFactory = { context -> SystemVideoDecoder(context) },
+    private val audioDecoder: AudioDecoderFactory = { path -> SystemAudioDecoder(path) },
+    syncPolicy: VideoSyncPolicy = { context -> audioClockSync(context) }
+) {
     private var wantsPlay = autoPlay
+    private var gain = validVolume(volume)
+    private var silent = muted
     private var attached = false
+    private var finished = false
+    private val clock = PlaybackClock()
+    private var decoder: VideoDecoder? = None
+    private var frame: VideoFrame? = None
+    private var future: VideoFrame? = None
+    private var sound: VideoAudio? = None
+    private var total: Duration? = None
+    private var revision = 0L
+    private var dropped = 0L
+    private var decoderDropped = 0L
+    private var videoEnded = false
+    private var videoWaiting = true
+    private var firstFrame = true
+    private var selected = Duration.ZERO
     internal var native: Ptr<Unit>? = None
     internal var failure: String? = None
-    internal val startPlaying: Boolean get() = wantsPlay
+    internal var wake: () -> Unit = {}
+    internal val startPlaying: Boolean get() = wantsPlay && !finished
 
-    /** Before the first paint this returns the requested initial state. */
-    public val playbackState: VideoPlaybackState
-        get() {
-            if (failure != None) return VideoPlaybackState.Failed
-            val p = native ?:
-                return if (wantsPlay) VideoPlaybackState.Playing else VideoPlaybackState.Paused
-            @Unsafe {
-                return when (playerState(p)) {
-                    case 0 -> VideoPlaybackState.Paused
-                    case 1 -> VideoPlaybackState.Playing
-                    case 2 -> VideoPlaybackState.Ended
-                    else -> VideoPlaybackState.Failed
-                }
-            }
+    public var syncPolicy: VideoSyncPolicy = syncPolicy
+    public var volume: Double
+        get() = gain
+        set(value) {
+            val next = validVolume(value)
+            if (gain == next) return
+            gain = next;
+            wake()
         }
-
-    /** Current fraction from zero to one. Returns zero before the first frame. */
+    public var muted: Boolean
+        get() = silent
+        set(value) {
+            if (silent == value) return
+            silent = value
+            try {
+                sound?.mute()
+            } catch (error: Throwable) {
+                fail(error)
+            }
+            wake()
+        }
+    public val playbackState: VideoPlaybackState
+        get() = if (failure != None)
+            VideoPlaybackState.Failed
+        else if (finished)
+            VideoPlaybackState.Ended
+        else if (wantsPlay) VideoPlaybackState.Playing else VideoPlaybackState.Paused
+    public val position: Duration get() = bounded(clock.position(MonotonicTimeSource.now()))
+    public val duration: Duration? get() = total
     public val progress: Double
         get() {
-            val p = native ?: return 0.0
-            @Unsafe {
-                return playerProgress(p)
-            }
+            if (finished) return 1.0
+            val length = total ?: return 0.0
+            val seconds = mediaSeconds(length)
+            return if (seconds <= 0.0) 0.0 else clamp(mediaSeconds(position) / seconds, 0.0, 1.0)
         }
+    public val droppedVideoFrames: Long get() = dropped + decoderDropped
+    public val snapshot: VideoPlaybackSnapshot
+        get() = VideoPlaybackSnapshot(
+            position, total,
+            frame?.position, sound?.position ?: None, playbackState, videoWaiting, sound?.pending ?:
+                false,
+            droppedVideoFrames
+        )
 
-    /** Starts or resumes playback. At the end of the file, plays again from the beginning. */
     public fun play() {
-        setPlayback(true)
+        if (finished) seek(Duration.ZERO)
+        wantsPlay = true
+        wake()
     }
     public fun pause() {
-        setPlayback(false)
+        val now = MonotonicTimeSource.now()
+        clock.set(clock.position(now), false, now)
+        wantsPlay = false
+        try {
+            sound?.pause()
+        } catch (error: Throwable) {
+            fail(error)
+        }
+        wake()
     }
     public fun toggle() {
-        setPlayback(playbackState != VideoPlaybackState.Playing)
+        if (playbackState == VideoPlaybackState.Playing) pause() else play()
+    }
+    /** Repositions both decoders. Paused seeking requests a fresh preview frame. */
+    public fun seek(position: Duration) {
+        if (position < Duration.ZERO) throw IllegalArgumentException(Some("negative video seek"))
+        selected = bounded(position)
+        clock.set(selected, false, MonotonicTimeSource.now())
+        revision += 1L
+        finished = false
+        videoEnded = false
+        videoWaiting = true
+        firstFrame = true
+        frame?.close()
+        frame = None
+        future?.close()
+        future = None
+        try {
+            sound?.pause()
+        } catch (error: Throwable) {
+            fail(error)
+        }
+        wake()
     }
 
-    private fun setPlayback(playing: Boolean) {
-        wantsPlay = playing
-        val p = native ?: return
-        @Unsafe {
-            setPlaying(p, playing)
-        }
-    }
+    internal val needsTick: Boolean
+        get() = failure == None && !finished && (wantsPlay || firstFrame)
+    internal val imageSize: Size get() = frame?.size ?: Size(1.0, 1.0)
 
     internal fun attach() {
         if (attached)
-            throw IllegalStateException(
-                Some("A VideoController can be mounted in one videoPlayer at a time")
-            )
+            throw IllegalStateException(Some("A VideoController can be mounted once at a time"))
         attached = true
+        finished = false
         failure = None
+        total = None
+        videoEnded = false
+        videoWaiting = true
+        dropped = 0L
+        decoderDropped = 0L
+        selected = Duration.ZERO
+        firstFrame = true
+        revision += 1L
+        clock.set(Duration.ZERO, false, MonotonicTimeSource.now())
+    }
+
+    internal fun open(context: VideoDecoderContext) {
+        try {
+            val next = videoDecoder(context)
+            decoder = Some(next)
+            if (next is SystemVideoDecoder) native = next.native
+            sound = Some(VideoAudio(this, audioDecoder))
+        } catch (error: Throwable) {
+            fail(error)
+        }
+    }
+
+    internal fun tick(now: MonotonicInstant) {
+        if (failure != None || finished) return
+        val video = decoder ?: return
+        try {
+            total = video.duration
+            decoderDropped = video.discardedFrames()
+            sound?.pump()
+            val current = clock.position(now)
+            val context = PlaybackSyncContext(
+                current, sound?.position ?: None, frame?.position, total,
+                wantsPlay, sound?.pending ?: false, videoWaiting, droppedVideoFrames
+            )
+            val decision = syncPolicy(context)
+            when (decision.discardAudioBefore) {
+                case Some(val time) -> sound?.catchUp(bounded(time))
+                case None -> {}
+            }
+            sound?.setAdvancing(wantsPlay && decision.audioAdvancing)
+            selected = bounded(decision.position)
+            clock.set(selected, wantsPlay && decision.advancing, now)
+            val available = future
+            val result = if (available?.position != None) {
+                if (available!!.position <= selected) {
+                    future = None
+                    VideoDecodeResult.Frame(available!!)
+                } else
+                    VideoDecodeResult.Pending
+            } else
+                video
+                    .poll(
+                        VideoDecodeRequest(
+                            selected, wantsPlay && decision.advancing,
+                            revision, decision.discardVideoBefore
+                        )
+                    )
+            when (result) {
+                case Pending -> videoWaiting = true
+
+                case Ended -> {
+                    videoEnded = true;
+                    videoWaiting = false
+                }
+
+                case Failed(val message) -> throw IllegalStateException(Some(message))
+
+                case Frame(val next) -> {
+                    if (next.size.width <=
+                        0.0 ||
+                        next.size.height <=
+                        0.0 ||
+                        !next.size.width.isFinite() ||
+                        !next.size.height.isFinite()
+                    ) {
+                        next.close()
+                        throw IllegalArgumentException(
+                            Some("Video decoder returned invalid frame dimensions")
+                        )
+                    }
+                    if (next.position < decision.discardVideoBefore) {
+                        next.close()
+                        dropped += 1L
+                        videoWaiting = true
+                    } else if (wantsPlay && next.position > selected + Duration.milliseconds(5L)) {
+                        future = Some(next)
+                        videoWaiting = true
+                    } else {
+                        val old = frame
+                        frame = Some(next)
+                        old?.close()
+                        videoWaiting = false
+                        firstFrame = false
+                    }
+                }
+            }
+            if ((total != None && selected >= total!!) ||
+                (total == None && videoEnded && (sound?.ended ?: true))
+            ) {
+                finished = true
+                clock.set(selected, false, now)
+                sound?.pause()
+            }
+        } catch (error: Throwable) {
+            fail(error)
+        }
+    }
+
+    internal fun draw(canvas: Canvas, destination: Rect) {
+        if (failure != None) return
+        try {
+            frame?.draw(canvas, destination)
+        } catch (error: Throwable) {
+            fail(error)
+        }
+    }
+
+    private fun bounded(time: Duration): Duration {
+        if (time < Duration.ZERO) return Duration.ZERO
+        val length = total ?: return time
+        return if (time > length) length else time
+    }
+    private fun fail(error: Throwable) {
+        failure = Some(decoderProblem(error))
+        clock.set(selected, false, MonotonicTimeSource.now())
+        try {
+            sound?.close();
+            sound = None
+        } finally {
+            try {
+                frame?.close();
+                frame = None;
+                future?.close();
+                future = None
+            } finally {
+                decoder?.close()
+                decoder = None
+                native = None
+            }
+        }
     }
     internal fun detach() {
-        val p = native
-        native = None
-        failure = None
+        wake = {}
         attached = false
-        @Unsafe {
-            if (p != None) closePlayer(p!!)
+        try {
+            sound?.close();
+            sound = None
+        } finally {
+            try {
+                frame?.close();
+                frame = None;
+                future?.close();
+                future = None
+            } finally {
+                decoder?.close()
+                decoder = None
+                native = None
+            }
         }
     }
 }
 
-/** Presentation and notifications for one videoPlayer view. */
+/** Decoders are selected on mount; settings and overlays can change on a render. */
 public class VideoPlayerOptions public constructor() {
     public var showControls: Boolean = true
-    /** Requests initial keyboard focus for the play/pause button. */
     public var autoFocus: Boolean = false
+    public var volume: Double = 1.0
+    public var muted: Boolean = false
+    public var videoDecoder: VideoDecoderFactory? = None
+    public var audioDecoder: AudioDecoderFactory? = None
+    public var syncPolicy: VideoSyncPolicy = { context -> audioClockSync(context) }
+    public val overlays: ArrayList<VideoOverlay> = ArrayList<VideoOverlay>()
+    public var onFrame: (VideoPlaybackSnapshot) -> Unit = { _ -> }
     public var onEnded: () -> Unit = {}
     public var onError: (String) -> Unit = { message -> throw IllegalStateException(Some(message)) }
 }
 
-/** Plays a local video as soon as its view is mounted. Re-rendering with the same path preserves playback. */
 public fun videoPlayer(source: Path, configure: VideoPlayerOptions.() -> Unit = {}): View =
     playerView(source, None, configure)
 
-/** Embeds a caller-owned controller. The view releases the native player on unmount. */
 public fun videoPlayer(
     controller: VideoController,
     configure: VideoPlayerOptions.() -> Unit = {}
@@ -105,14 +332,36 @@ private fun playerView(
 ): View {
     val options = VideoPlayerOptions()
     options.configure()
+    val presentation = VideoPresentation()
+    val layers = options.overlays.toArray()
+    val children = Array<View>(layers.size) { i -> overlayView(layers[i], presentation) }
     return element(
-        VideoInput(source, controller, options),
-        { props, scope -> VideoView(props, scope) }
+        VideoInput(source, controller, options, presentation),
+        { props, scope -> VideoView(props, scope) }, children
     )
 }
 
 internal struct VideoInput(
     val source: Path,
     val controller: VideoController?,
-    val options: VideoPlayerOptions
+    val options: VideoPlayerOptions,
+    val presentation: VideoPresentation
 )
+
+internal fun pathController(input: VideoInput): VideoController = VideoController(
+    input.source,
+    volume = input.options.volume, muted = input.options.muted,
+    videoDecoder = input.options.videoDecoder ?: { context -> SystemVideoDecoder(context) },
+    audioDecoder = input.options.audioDecoder ?: { path -> SystemAudioDecoder(path) },
+    syncPolicy = input.options.syncPolicy
+)
+
+private fun validVolume(volume: Double): Double {
+    if (!volume.isFinite() || volume < 0.0 || volume > 1.0)
+        throw IllegalArgumentException(Some("video volume must be between zero and one"))
+    return volume
+}
+
+private fun clamp(value: Double, low: Double, high: Double): Double = if (value < low)
+    low
+else if (value > high) high else value

@@ -1,0 +1,169 @@
+package scoop.ui.video
+
+import scoop.graphics.*
+import scoop.platform.concurrent.Thread
+import scoop.platform.time.MonotonicTimeSource
+import scoop.platform.time.elapsedNow
+import scoop.platform.time.sleep
+import scoop.test.*
+import scoop.time.Duration
+
+@Test
+private class AsyncDecoderTest {
+    @Test
+    fun slowVideoDoesNotBlockPollAndClosingRejectsLateFrames() {
+        val entered = AtomicBoolean(false)
+        val released = AtomicInt(0)
+        val closed = AtomicBoolean(false)
+        val decoder = AsyncVideoDecoder { DelayedVideo(entered, released, closed) }
+        val request = VideoDecodeRequest(Duration.ZERO, true, 0L, Duration.ZERO)
+        decoder.poll(request)
+        awaitFlag(entered)
+        val began = MonotonicTimeSource.markNow()
+        when (decoder.poll(request)) {
+            case Pending -> {};
+            else -> assertTrue(false)
+        }
+        assertTrue(began.elapsedNow() < Duration.milliseconds(100L))
+        decoder.close()
+        decoder.close()
+        assertTrue(closed.load())
+        awaitFlag(closed)
+        assertEquals(1, released.load())
+    }
+
+    @Test
+    fun slowAudioKeepsPartialBlocksAndCanRestart() {
+        val entered = AtomicBoolean(false)
+        val closed = AtomicBoolean(false)
+        val decoder = AsyncAudioDecoder { DelayedAudio(entered, closed) }
+        try {
+            awaitPresent(decoder)
+            decoder.start(Duration.ZERO)
+            awaitFlag(entered)
+            val samples = MutableArray<Float>(400L) { _ -> 0.0f }
+            val began = MonotonicTimeSource.markNow()
+            when (decoder.poll(samples)) {
+                case Pending -> {};
+                else -> assertTrue(false)
+            }
+            assertTrue(began.elapsedNow() < Duration.milliseconds(100L))
+            val first = awaitAudio(decoder, samples)
+            assertEquals(Duration.ZERO, first._1)
+            assertEquals(200, first._2)
+            assertEquals(0.25f, samples[0L])
+            assertEquals(-0.25f, samples[1L])
+            val second = awaitAudio(decoder, samples)
+            assertEquals(frameTime(200L), second._1)
+            assertEquals(200, second._2)
+            decoder.stop()
+            decoder.start(Duration.seconds(1L))
+            assertEquals(Duration.seconds(1L), awaitAudio(decoder, samples)._1)
+        } finally {
+            decoder.close()
+        }
+        awaitFlag(closed)
+    }
+}
+
+private class CountedFrame(private val frame: VideoFrame, private val released: AtomicInt) :
+    VideoFrame {
+    public override val position: Duration get() = frame.position
+    public override val size: Size get() = frame.size
+    public override fun draw(canvas: Canvas, destination: Rect) {
+        frame.draw(canvas, destination)
+    }
+    public override fun close() {
+        frame.close();
+        released.fetchAdd(1);
+        Unit
+    }
+}
+
+private class DelayedVideo(
+    private val entered: AtomicBoolean,
+    private val released: AtomicInt,
+    private val closed: AtomicBoolean
+) : VideoReader {
+    private var cursor = Duration.ZERO
+    public override val duration: Duration? get() = Some(Duration.seconds(2L))
+    public override fun seek(position: Duration) {
+        cursor = position
+    }
+    public override fun read(): VideoDecodeResult {
+        entered.store(true)
+        sleep(Duration.milliseconds(300L))
+        val position = cursor
+        cursor = cursor + Duration.milliseconds(40L)
+        val frame = RgbaVideoFrame(
+            1,
+            1,
+            [255.toByte(), 0.toByte(), 0.toByte(), 255.toByte()],
+            position
+        )
+        return VideoDecodeResult.Frame(CountedFrame(frame, released))
+    }
+    public override fun close() {
+        closed.store(true)
+    }
+}
+
+private class DelayedAudio(private val entered: AtomicBoolean, private val closed: AtomicBoolean) :
+    AudioReader {
+    private var cursor = Duration.ZERO
+    public override val availability: AudioAvailability get() = AudioAvailability.Present
+    public override val duration: Duration? get() = Some(Duration.seconds(2L))
+    public override fun seek(position: Duration) {
+        cursor = position
+    }
+    public override fun read(): AudioReadResult {
+        entered.store(true)
+        sleep(Duration.milliseconds(200L))
+        val position = cursor
+        cursor = cursor + frameTime(400L)
+        return AudioReadResult
+            .Block(
+                AudioPcmBlock(
+                    position,
+                    Array<Float>(800L) { i -> if (i % 2L == 0L) 0.25f else -0.25f }
+                )
+            )
+    }
+    public override fun close() {
+        closed.store(true)
+    }
+}
+
+private fun awaitFlag(flag: AtomicBoolean) {
+    val began = MonotonicTimeSource.markNow()
+    while (!flag.load() && began.elapsedNow() < Duration.seconds(3L))
+        sleep(Duration.milliseconds(1L))
+    assertTrue(flag.load())
+}
+
+private fun awaitPresent(decoder: AudioDecoder) {
+    val began = MonotonicTimeSource.markNow()
+    while (
+        decoder.availability ==
+            AudioAvailability.Pending &&
+            began.elapsedNow() <
+            Duration.seconds(3L)
+    )
+        sleep(Duration.milliseconds(1L))
+    when (decoder.availability) {
+        case Present -> {};
+        else -> assertTrue(false)
+    }
+}
+
+private fun awaitAudio(decoder: AudioDecoder, samples: MutableArray<Float>): (Duration, Int) {
+    val began = MonotonicTimeSource.markNow()
+    while (began.elapsedNow() < Duration.seconds(3L)) {
+        when (decoder.poll(samples)) {
+            case Samples(val time, val count) -> return (time, count)
+            case Pending -> sleep(Duration.milliseconds(1L))
+            else -> assertTrue(false)
+        }
+    }
+    throw IllegalStateException(Some("Timed out waiting for asynchronous PCM"))
+}

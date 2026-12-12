@@ -17,6 +17,7 @@ private class Probe(
 ) : Component(scope) {
     public override fun render(): View = videoPlayer(source) {
         autoFocus = true
+        muted = this @Probe.measuring
         onEnded = { if (this @Probe.measuring) this @Probe.scope.application.requestExit() }
     }
 }

@@ -18,16 +18,19 @@ void sv_record_next_player(id<SVRecording> recording) {
   CVMetalTextureCacheRef cache;
   SVFrame *frame;
   id<SVRecording> recording;
-  BOOL playing, ended, newSample;
+  BOOL playing, newSample, videoEnded, seeking;
+  uint64_t seekRevision;
   NSString *error;
   CFTimeInterval began;
 }
 - (void)start:(SVNotify)notify context:(void *)context;
+- (void)wake;
 - (void)close;
 @end
 
 @implementation SVPlayer {
-  id _periodic, _end, _failure;
+  id _end, _failure;
+  AVPlayerItem *_observedItem;
   BOOL _observingStatus;
   SVNotify _notify;
   void *_context;
@@ -36,25 +39,9 @@ void sv_record_next_player(id<SVRecording> recording) {
   if (_notify)
     _notify(_context);
 }
-- (void)finish {
-  ended = YES;
-  playing = NO;
-  [av pause];
-  [self wake];
-}
 - (void)outputMediaDataWillChange:(AVPlayerItemOutput *)sender {
   (void)sender;
   [self wake];
-}
-- (void)tick {
-  if (ended || !playing)
-    return;
-  CMTime t = [output itemTimeForHostTime:CACurrentMediaTime()];
-  if (!CMTIME_IS_NUMERIC(t))
-    return;
-  if ([output hasNewPixelBufferForItemTime:t]) {
-    [self wake];
-  }
 }
 - (void)observeValueForKeyPath:(NSString *)keyPath
                       ofObject:(id)object
@@ -74,7 +61,9 @@ void sv_record_next_player(id<SVRecording> recording) {
     dispatch_async(dispatch_get_main_queue(), ^{
       if (self->_notify) {
         self->error = message;
-        [self finish];
+        self->playing = NO;
+        [self->av pause];
+        [self wake];
       }
     });
   }
@@ -84,30 +73,30 @@ void sv_record_next_player(id<SVRecording> recording) {
   _context = context;
   [output setDelegate:self queue:dispatch_get_main_queue()];
   [output requestNotificationOfMediaDataChangeWithAdvanceInterval:0.0];
-  [av.currentItem addObserver:self
-                   forKeyPath:@"status"
-                      options:NSKeyValueObservingOptionInitial |
-                              NSKeyValueObservingOptionNew
-                      context:&itemStatusKey];
+  _observedItem = av.currentItem;
+  [_observedItem addObserver:self
+                  forKeyPath:@"status"
+                     options:NSKeyValueObservingOptionInitial |
+                             NSKeyValueObservingOptionNew
+                     context:&itemStatusKey];
   _observingStatus = YES;
   __weak SVPlayer *weak = self;
-  _periodic = [av addPeriodicTimeObserverForInterval:CMTimeMake(1, 60)
-                                               queue:dispatch_get_main_queue()
-                                          usingBlock:^(CMTime time) {
-                                            (void)time;
-                                            [weak tick];
-                                          }];
   _end = [NSNotificationCenter.defaultCenter
       addObserverForName:AVPlayerItemDidPlayToEndTimeNotification
-                  object:av.currentItem
+                  object:_observedItem
                    queue:NSOperationQueue.mainQueue
               usingBlock:^(NSNotification *note) {
                 (void)note;
-                [weak finish];
+                SVPlayer *p = weak;
+                if (p) {
+                  p->videoEnded = YES;
+                  [p->av pause];
+                  [p wake];
+                }
               }];
   _failure = [NSNotificationCenter.defaultCenter
       addObserverForName:AVPlayerItemFailedToPlayToEndTimeNotification
-                  object:av.currentItem
+                  object:_observedItem
                    queue:NSOperationQueue.mainQueue
               usingBlock:^(NSNotification *note) {
                 SVPlayer *p = weak;
@@ -116,60 +105,72 @@ void sv_record_next_player(id<SVRecording> recording) {
                       [note.userInfo[AVPlayerItemFailedToPlayToEndTimeErrorKey]
                           localizedDescription]
                           ?: @"Playback failed";
-                  [p finish];
+                  p->playing = NO;
+                  [p->av pause];
+                  [p wake];
                 }
               }];
-  if (playing)
-    [av playImmediatelyAtRate:1];
 }
 - (void)close {
   _notify = NULL;
+  ++seekRevision;
   [output setDelegate:nil queue:NULL];
-  if (_observingStatus)
-    [av.currentItem removeObserver:self
-                        forKeyPath:@"status"
-                           context:&itemStatusKey];
-  [av pause];
-  if (_periodic)
-    [av removeTimeObserver:_periodic];
   if (_end)
     [NSNotificationCenter.defaultCenter removeObserver:_end];
   if (_failure)
     [NSNotificationCenter.defaultCenter removeObserver:_failure];
+  _end = nil;
+  _failure = nil;
+  if (_observingStatus) {
+    [_observedItem removeObserver:self
+                       forKeyPath:@"status"
+                          context:&itemStatusKey];
+    _observingStatus = NO;
+  }
+  _observedItem = nil;
+  [av pause];
   [recording close];
-  if (cache)
+  if (cache) {
     CFRelease(cache);
+    cache = NULL;
+  }
 }
 @end
 
-void *sv_open(void *dev, void *cmd, const char *path, bool playing,
-              SVNotify notify, void *context) {
+void *sv_open(void *dev, void *cmd, const char *path, SVNotify notify,
+              void *context) {
   @autoreleasepool {
-    NSURL *url = [NSURL fileURLWithFileSystemRepresentation:path
-                                                isDirectory:NO
-                                              relativeToURL:nil];
     SVPlayer *p = [SVPlayer new];
-    p->device = (__bridge id<MTLDevice>)dev;
-    p->queue = (__bridge id<MTLCommandQueue>)cmd;
-    if (CVMetalTextureCacheCreate(NULL, NULL, p->device, NULL, &p->cache) !=
-        kCVReturnSuccess)
-      return NULL;
-    p->output = [[AVPlayerItemVideoOutput alloc] initWithOutputSettings:@{
-      (id)kCVPixelBufferPixelFormatTypeKey :
-          @(kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange),
-      (id)kCVPixelBufferIOSurfacePropertiesKey : @{},
-      (id)kCVPixelBufferMetalCompatibilityKey : @YES
-    }];
-    p->output.suppressesPlayerRendering = YES;
-    AVPlayerItem *item = [AVPlayerItem playerItemWithURL:url];
-    [item addOutput:p->output];
-    p->av = [AVPlayer playerWithPlayerItem:item];
-    p->playing = playing;
     p->recording = nextRecording;
     nextRecording = nil;
-    [p->recording attach:p->av queue:p->queue];
-    p->av.automaticallyWaitsToMinimizeStalling = NO;
-    [p start:notify context:context];
+    @try {
+      NSURL *url = [NSURL fileURLWithFileSystemRepresentation:path
+                                                  isDirectory:NO
+                                                relativeToURL:nil];
+      p->device = (__bridge id<MTLDevice>)dev;
+      p->queue = (__bridge id<MTLCommandQueue>)cmd;
+      if (CVMetalTextureCacheCreate(NULL, NULL, p->device, NULL, &p->cache) !=
+          kCVReturnSuccess) {
+        p->error = @"Could not create the video texture cache";
+      } else {
+        p->output = [[AVPlayerItemVideoOutput alloc] initWithOutputSettings:@{
+          (id)kCVPixelBufferPixelFormatTypeKey :
+              @(kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange),
+          (id)kCVPixelBufferIOSurfacePropertiesKey : @{},
+          (id)kCVPixelBufferMetalCompatibilityKey : @YES
+        }];
+        p->output.suppressesPlayerRendering = YES;
+        AVPlayerItem *item = [AVPlayerItem playerItemWithURL:url];
+        [item addOutput:p->output];
+        p->av = [AVPlayer playerWithPlayerItem:item];
+        p->av.muted = YES;
+        [p->recording attach:p->av queue:p->queue];
+        p->av.automaticallyWaitsToMinimizeStalling = NO;
+        [p start:notify context:context];
+      }
+    } @catch (NSException *exception) {
+      p->error = exception.reason ?: @"Could not open the system video decoder";
+    }
     return (__bridge_retained void *)p;
   }
 }
@@ -179,89 +180,121 @@ void sv_close(void *ref) {
   [p close];
 }
 
-void sv_set_playing(void *ref, bool playing) {
+int64_t sv_duration_frames(void *ref) {
+  AVPlayerItem *item = ((__bridge SVPlayer *)ref)->av.currentItem;
+  CMTime duration = item.duration;
+  CMTime end = item.forwardPlaybackEndTime;
+  if (CMTIME_IS_NUMERIC(end) && CMTIME_IS_NUMERIC(duration) &&
+      CMTimeCompare(end, duration) < 0)
+    duration = end;
+  CMTime time = CMTimeConvertScale(duration, 48000,
+                                   kCMTimeRoundingMethod_RoundHalfAwayFromZero);
+  return CMTIME_IS_NUMERIC(time) ? time.value : -1;
+}
+
+void sv_request_time(void *ref, int64_t frame, bool playing, bool seek) {
   SVPlayer *p = (__bridge SVPlayer *)ref;
-  if (p->error || playing == p->playing)
-    return;
-  if (p->ended) {
-    p->ended = NO;
-    [p->av seekToTime:kCMTimeZero
-        toleranceBefore:kCMTimeZero
-         toleranceAfter:kCMTimeZero];
-  }
   p->playing = playing;
-  if (p->playing)
-    [p->av playImmediatelyAtRate:1];
-  else
-    [p->av pause];
-  [p wake];
-}
-
-int32_t sv_state(void *ref) {
-  SVPlayer *p = (__bridge SVPlayer *)ref;
   if (p->error)
-    return -1;
-  return p->ended ? 2 : p->playing ? 1 : 0;
+    return;
+  @try {
+    if (seek) {
+      p->videoEnded = NO;
+      p->seeking = YES;
+      uint64_t revision = ++p->seekRevision;
+      __weak SVPlayer *weak = p;
+      [p->av pause];
+      [p->av seekToTime:CMTimeMake(frame, 48000)
+            toleranceBefore:kCMTimeZero
+             toleranceAfter:kCMTimeZero
+          completionHandler:^(BOOL finished) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+              SVPlayer *current = weak;
+              if (current && current->seekRevision == revision) {
+                current->seeking = NO;
+                if (!finished)
+                  current->error = @"System video seek did not complete";
+                [current wake];
+              }
+            });
+          }];
+    }
+    if (p->seeking || p->av.currentItem.status != AVPlayerItemStatusReadyToPlay)
+      return;
+    bool advancing = playing && !p->videoEnded;
+    double target = (double)frame / 48000;
+    double current = CMTimeGetSeconds(p->av.currentTime);
+    double difference = target - current;
+    // Anchor starts and material drift, then use a gentle rate correction.
+    if (!isfinite(current) || fabs(difference) > 0.04 ||
+        (p->av.rate == 0) == advancing) {
+      [p->av setRate:advancing ? 1 : 0
+                time:CMTimeMake(frame, 48000)
+          atHostTime:CMClockGetTime(CMClockGetHostTimeClock())];
+    } else if (advancing) {
+      p->av.rate = (float)fmin(1.02, fmax(0.98, 1 + difference * 2));
+    }
+  } @catch (NSException *exception) {
+    p->error = exception.reason ?: @"System video time request failed";
+    p->playing = NO;
+  }
 }
 
+double sv_frame_time(void *ref) {
+  SVFrame *frame = ((__bridge SVPlayer *)ref)->frame;
+  return frame ? CMTimeGetSeconds(frame.pts) : 0;
+}
+int32_t sv_video_ended(void *ref) {
+  return ((__bridge SVPlayer *)ref)->videoEnded;
+}
 const char *sv_error(void *ref) {
   return ((__bridge SVPlayer *)ref)->error.UTF8String;
 }
 
-double sv_progress(void *ref) {
-  SVPlayer *p = (__bridge SVPlayer *)ref;
-  double duration = CMTimeGetSeconds(p->av.currentItem.duration);
-  if (p->ended && !p->error)
-    return 1;
-  return duration > 0 && p->frame
-             ? fmin(1, fmax(0, CMTimeGetSeconds(p->frame.pts) / duration))
-             : 0;
-}
-
-// Returns a new pair only when the media clock advances. The player owns it
-// until replacement; each imported Image independently retains the same owner.
+// The imported images independently retain each frame's IOSurface owner.
 int32_t sv_begin(void *ref) {
   SVPlayer *p = (__bridge SVPlayer *)ref;
   p->began = CACurrentMediaTime();
   p->newSample = NO;
   if (p->error)
     return -1;
-  if (p->ended)
+  if (p->seeking)
     return 0;
-  CMTime t = [p->output itemTimeForHostTime:p->began];
-  if (!CMTIME_IS_NUMERIC(t) || ![p->output hasNewPixelBufferForItemTime:t])
-    return 0;
-  CMTime pts = kCMTimeInvalid;
-  CVPixelBufferRef b = [p->output copyPixelBufferForItemTime:t
-                                          itemTimeForDisplay:&pts];
-  if (!b)
-    return 0;
-  SVFrame *next = [[SVFrame alloc] initWithBuffer:b
-                                            cache:p->cache
-                                           device:p->device];
-  CVPixelBufferRelease(b);
-  if (!next || !CMTIME_IS_NUMERIC(pts)) {
-    p->error = @"Expected progressive BT.709 video-range NV12 and two views of "
-               @"its IOSurface";
-    [p->av pause];
+  @try {
+    CMTime t = [p->output itemTimeForHostTime:p->began];
+    if (!CMTIME_IS_NUMERIC(t) || ![p->output hasNewPixelBufferForItemTime:t])
+      return 0;
+    CMTime pts = kCMTimeInvalid;
+    CVPixelBufferRef b = [p->output copyPixelBufferForItemTime:t
+                                            itemTimeForDisplay:&pts];
+    if (!b)
+      return 0;
+    SVFrame *next;
+    @try {
+      next = [[SVFrame alloc] initWithBuffer:b cache:p->cache device:p->device];
+    } @finally {
+      CVPixelBufferRelease(b);
+    }
+    if (!next || !CMTIME_IS_NUMERIC(pts)) {
+      p->error = @"Expected progressive BT.709 video-range NV12 and two views "
+                 @"of its IOSurface";
+      return -1;
+    }
+    next.pts = pts;
+    p->frame = next;
+    p->newSample = YES;
+    p->error = [p->recording sample:next];
+    return p->error ? -1 : 1;
+  } @catch (NSException *exception) {
+    p->error = exception.reason ?: @"System video frame request failed";
     return -1;
   }
-  next.pts = pts;
-  p->frame = next;
-  p->newSample = YES;
-  p->error = [p->recording sample:next];
-  if (p->error) {
-    [p->av pause];
-    return -1;
-  }
-  return 1;
 }
 
 SVPlanes sv_planes(void *ref) {
   SVFrame *frame = ((__bridge SVPlayer *)ref)->frame;
   return frame ? frame.planes : (SVPlanes){0};
 }
-
 void sv_complete(void *ref, bool accepted) {
   SVPlayer *p = (__bridge SVPlayer *)ref;
   [p->recording complete:p->frame

@@ -1,0 +1,111 @@
+package scoop.ui.video
+
+import scoop.platform.fs.Path
+import scoop.platform.fs.withNativePath
+import scoop.time.Duration
+
+@CLayout
+internal struct AudioBlock(val count: Int, val frame: Long)
+
+/** AVAssetReader's bounded background PCM decoder. */
+public class SystemAudioDecoder public constructor(source: Path) : AudioDecoder {
+    private var handle: Ptr<Unit>? = None
+
+    init {
+        @Unsafe {
+            handle = Some(
+                source
+                    .withNativePath { path ->
+                        @Unsafe {
+                            return@withNativePath openAudio(path)
+                        }
+                    }
+            )
+        }
+    }
+
+    public override val availability: AudioAvailability
+        get() {
+            val reader = handle ?: return AudioAvailability.Missing
+            @Unsafe {
+                return when (audioStatus(reader)) {
+                    case 0 -> AudioAvailability.Pending
+                    case 1 -> AudioAvailability.Present
+                    case 2 -> AudioAvailability.Missing
+                    else -> AudioAvailability.Failed(error())
+                }
+            }
+        }
+    public override val duration: Duration? get() = None
+
+    private fun error(): String {
+        @Unsafe {
+            val message = audioError(handle!!)
+            return if (message == None)
+                "Could not decode the audio track"
+            else
+                String.fromCString(message!!)
+        }
+    }
+
+    public override fun start(position: Duration) {
+        val reader = handle ?: return
+        @Unsafe {
+            startAudio(reader, audioFrame(position))
+        }
+    }
+
+    public override fun stop() {
+        val reader = handle ?: return
+        @Unsafe {
+            stopAudio(reader)
+        }
+    }
+
+    public override fun poll(samples: MutableArray<Float>): AudioDecodeResult {
+        val reader = handle ?: return AudioDecodeResult.Ended
+        @Unsafe {
+            val block = samples
+                .withDataPointer { data, count ->
+                    @Unsafe {
+                        return@withDataPointer readAudio(reader, data, (count / 2L).toInt())
+                    }
+                }
+            return when (block.count) {
+                case 0 -> AudioDecodeResult.Pending
+                case - 1 -> AudioDecodeResult.Failed(error())
+                case - 2 -> AudioDecodeResult.Ended
+                else -> AudioDecodeResult.Samples(frameTime(block.frame), block.count)
+            }
+        }
+    }
+
+    public override fun close() {
+        val reader = handle ?: return
+        handle = None
+        @Unsafe {
+            closeAudio(reader)
+        }
+    }
+}
+
+@Extern(name = "sv_audio_open")
+private fun openAudio(path: Ptr<Byte>): Ptr<Unit>
+
+@Extern(name = "sv_audio_close")
+private fun closeAudio(reader: Ptr<Unit>)
+
+@Extern(name = "sv_audio_status")
+private fun audioStatus(reader: Ptr<Unit>): Int
+
+@Extern(name = "sv_audio_error")
+private fun audioError(reader: Ptr<Unit>): Ptr<Byte>?
+
+@Extern(name = "sv_audio_start")
+private fun startAudio(reader: Ptr<Unit>, frame: Long)
+
+@Extern(name = "sv_audio_stop")
+private fun stopAudio(reader: Ptr<Unit>)
+
+@Extern(name = "sv_audio_read")
+private fun readAudio(reader: Ptr<Unit>, samples: Ptr<Float>, capacity: Int): AudioBlock

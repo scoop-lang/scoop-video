@@ -1,0 +1,249 @@
+package scoop.ui.video
+
+import scoop.graphics.*
+import scoop.platform.fs.Path
+import scoop.platform.time.MonotonicTimeSource
+import scoop.platform.time.elapsedNow
+import scoop.platform.time.sleep
+import scoop.test.*
+import scoop.time.Duration
+import scoop.ui.*
+import scoop.window.*
+
+@Test(useProcess = true)
+private class CustomPlaybackTest {
+    @Test
+    fun cpuControllerAdvancesWithoutAWindowAndDropsLateFrames() {
+        val closed = AtomicBoolean(false)
+        val player = VideoController(
+            Path.fromString("custom-reader.mp4"), autoPlay = false,
+            muted = true, videoDecoder = { _ -> AsyncVideoDecoder { SlowImageReader(closed) } },
+            syncPolicy = { context -> wallClockSync(context) }
+        )
+        @Unsafe {
+            val notify = foreignCallback<(Ptr<Unit>) -> Int>(
+                { 0 },
+                0,
+                ForeignCallbackMode.Reusable
+            )
+            player.attach()
+            try {
+                player.open(VideoDecoderContext(player.source, None, notify))
+                val began = MonotonicTimeSource.markNow()
+                var played = false
+                while (
+                    player.playbackState !=
+                        VideoPlaybackState.Ended &&
+                        began.elapsedNow() <
+                        Duration.seconds(4L)
+                ) {
+                    player.tick(MonotonicTimeSource.now())
+                    if (!played && player.snapshot.videoPosition != None) {
+                        player.play()
+                        played = true
+                    }
+                    sleep(Duration.milliseconds(10L))
+                }
+                assertEquals(VideoPlaybackState.Ended, player.playbackState)
+                assertTrue(player.droppedVideoFrames > 0L)
+            } finally {
+                player.detach()
+                releaseForeignCallback(notify)
+            }
+        }
+        assertTrue(closed.load())
+    }
+
+    @Test
+    fun slowCpuFramesAllowControlsAndThreeMountedOverlayLayers() {
+        val trial = CustomPlaybackTrial()
+        UiHost(
+            onRootError = { _, error ->
+                trial.failure = Some(error)
+                trial.owner!!.requestExit()
+            }
+        ) { host, active, event ->
+            when (event) {
+                case Resumed -> {
+                    trial.owner = Some(active)
+                    active
+                        .setControlFlow(
+                            ControlFlow
+                                .WaitUntil(
+                                    MonotonicTimeSource.now() + Duration.seconds(12L)
+                                )
+                        )
+                    val window = active
+                        .createWindow(
+                            windowAttributes {
+                                title = "Custom decoder and overlay test"
+                                level = WindowLevel.AlwaysOnTop
+                            }
+                        )
+                    window.requestFocus()
+                    host.attach(window, { scope -> CustomPlaybackView(trial, scope) })
+                }
+
+                case NewEvents(StartCause.Deadline) -> active.requestExit()
+                else -> {}
+            }
+        }
+            .use { host -> Application().run(host) }
+        when (trial.failure) {
+            case Some(val error) -> throw error
+            case None -> {}
+        }
+        assertTrue(trial.finished, Some("Custom playback did not finish"))
+        assertTrue(trial.player.droppedVideoFrames > 0L)
+        assertTrue(trial.canvasDraws > 0L && trial.viewDraws > 0L)
+        assertTrue(trial.viewMounted && trial.viewUnmounted)
+        val began = MonotonicTimeSource.markNow()
+        while (!trial.readerClosed.load() && began.elapsedNow() < Duration.seconds(3L))
+            sleep(Duration.milliseconds(1L))
+        assertTrue(trial.readerClosed.load())
+    }
+}
+
+private class CustomPlaybackTrial {
+    val readerClosed = AtomicBoolean(false)
+    val player = VideoController(
+        Path.fromString("custom-reader.mp4"), autoPlay = false, muted = true,
+        videoDecoder = { _ -> AsyncVideoDecoder { SlowImageReader(readerClosed) } },
+        syncPolicy = { context -> wallClockSync(context) }
+    )
+    var owner: ActiveApplication? = None
+    var failure: Throwable? = None
+    var finished = false
+    var layerStage = 0
+    var canvasDraws = 0L
+    var viewDraws = 0L
+    var viewMounted = false
+    var viewUnmounted = false
+}
+
+private class SlowImageReader(private val closed: AtomicBoolean) : VideoReader {
+    private var cursor = Duration.ZERO
+    public override val duration: Duration? get() = Some(Duration.seconds(1L))
+    public override fun seek(position: Duration) {
+        cursor = position
+    }
+    public override fun read(): VideoDecodeResult {
+        if (cursor >= Duration.seconds(1L)) return VideoDecodeResult.Ended
+        sleep(Duration.milliseconds(250L))
+        val position = cursor
+        cursor += Duration.milliseconds(40L)
+        return VideoDecodeResult
+            .Frame(
+                RgbaVideoFrame(
+                    1, 1,
+                    [0.toByte(), 255.toByte(), 0.toByte(), 255.toByte()], position
+                )
+            )
+    }
+    public override fun close() {
+        closed.store(true)
+    }
+}
+
+private class CustomPlaybackView(private val trial: CustomPlaybackTrial, scope: ComponentScope) :
+    Component(scope) {
+    private var phase = 0
+    private var pausedAt = Duration.ZERO
+    private val timer = scope.createDeadline { step() }
+
+    public override fun onMount() {
+        after(40L)
+    }
+    private fun after(ms: Long) {
+        timer.schedule(MonotonicTimeSource.now() + Duration.milliseconds(ms))
+    }
+    private fun step() {
+        val player = trial.player
+        when (phase) {
+            case 0 ->
+                if (player.snapshot.videoPosition != None) {
+                    player.play()
+                    phase = 1
+                }
+            case 1 ->
+                if (player.progress >= 0.25) {
+                    player.pause()
+                    pausedAt = player.position
+                    phase = 2
+                    after(180L)
+                    return
+                }
+
+            case 2 -> {
+                assertEquals(VideoPlaybackState.Paused, player.playbackState)
+                assertEquals(pausedAt, player.position)
+                player.seek(Duration.milliseconds(400L))
+                player.play()
+                phase = 3
+            }
+
+            else -> {}
+        }
+        after(40L)
+    }
+    public override fun render(): View {
+        val view = this
+        val layer = element(Unit, { _, scope -> OverlayProbe(view.trial, scope) })
+        return videoPlayer(trial.player) {
+            showControls = false
+            overlays
+                .add(
+                    videoOverlay(
+                        { canvas, info ->
+                            view.trial.layerStage = 1
+                            view.trial.canvasDraws += 1L
+                            assertTrue(view.trial.player === info.controller)
+                            canvas.drawRect(Rect(0.0, 0.0, 40.0, 40.0), Paint(Color.White))
+                            canvas.translate(50.0, 0.0)
+                        },
+                        opacity = 0.5
+                    )
+                )
+            overlays
+                .add(
+                    videoOverlay(
+                        { canvas, _ ->
+                            assertEquals(1, view.trial.layerStage)
+                            view.trial.layerStage = 2
+                            canvas.drawRect(Rect(0.0, 0.0, 20.0, 20.0), Paint(Color(1.0, 0.0, 0.0)))
+                        },
+                        blendMode = BlendMode.SrcOver
+                    )
+                )
+            overlays.add(videoOverlay(layer, opacity = 0.8))
+            onEnded = {
+                assertEquals(3, view.phase)
+                assertEquals(VideoPlaybackState.Ended, view.trial.player.playbackState)
+                view.trial.finished = true
+                view.scope.application.requestExit()
+            }
+        }
+    }
+}
+
+private class OverlayProbe(private val trial: CustomPlaybackTrial, scope: ComponentScope) :
+    Element<Unit>(scope) {
+    public override fun onMount() {
+        trial.viewMounted = true
+    }
+    public override fun onUnmount() {
+        trial.viewUnmounted = true
+    }
+    public override fun measure(context: MeasureContext, constraints: Constraints): LayoutResult<
+        Unit
+    > = LayoutResult(LayoutMetrics(constraints.constrain(Size(960.0, 540.0))), Unit)
+    public override fun scene(context: SceneContext, measured: Unit) {
+        context
+            .draw { paint ->
+                assertEquals(2, trial.layerStage)
+                trial.layerStage = 3
+                trial.viewDraws += 1L
+                paint.canvas.drawRect(Rect(2.0, 2.0, 10.0, 10.0), Paint(Color.Black))
+            }
+    }
+}

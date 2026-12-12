@@ -1,0 +1,17 @@
+package scoop.ui.video
+
+import scoop.platform.time.MonotonicInstant
+import scoop.platform.time.MonotonicTimeSource
+import scoop.time.Duration
+
+internal class PlaybackClock {
+    private var base = Duration.ZERO
+    private var anchor = MonotonicTimeSource.now()
+    private var running = false
+    fun position(now: MonotonicInstant): Duration = if (running) base + (now - anchor) else base
+    fun set(position: Duration, advancing: Boolean, now: MonotonicInstant) {
+        base = position
+        anchor = now
+        running = advancing
+    }
+}

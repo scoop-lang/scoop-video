@@ -8,6 +8,8 @@ kind = "library"
 
 [dependencies]
 "scoop:scoop.core" = "0.1.0"
+"scoop:scoop.std" = "0.1.0"
+"scoop:scoop.audio" = "0.1.0"
 "scoop:scoop.platform" = "0.1.0"
 "scoop:scoop.graphics" = "0.1.0"
 "scoop:scoop.surface" = "0.1.0"
@@ -15,7 +17,6 @@ kind = "library"
 "scoop:scoop.window" = "0.1.0"
 
 [test-dependencies]
-"scoop:scoop.std" = "0.1.0"
 "scoop:scoop.test" = "0.1.0"
 
 [native]
@@ -25,6 +26,8 @@ objc_flags = ["-Wall", "-Wextra", "-Werror"]
 path = "native/player.m"
 [[native.sources]]
 path = "native/planes.m"
+[[native.sources]]
+path = "native/audio.m"
 [[native.libraries]]
 name = "AVFoundation"
 kind = "framework"
@@ -42,4 +45,8 @@ when = { os = "darwin" }
 
 [[examples]]
 path = "examples/ui"
+when = { os = "darwin" }
+
+[[examples]]
+path = "examples/software"
 when = { os = "darwin" }

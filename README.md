@@ -1,28 +1,48 @@
 # Scoop Video
 
-`scoop.ui.video` 是用于 macOS 的 Scoop UI 视频组件。它直接采样 AVPlayer 交付的 NV12 IOSurface，在 UI Canvas 上绘制画面和播放控件。支持现有的本地 8-bit SDR、视频范围 BT.709 路径。
+**scoop.ui.video** 是 macOS 的 Scoop UI 视频组件。视频解码、音频解码、同步策略和浮层均有公开接口。默认通过 AVFoundation 取得 NV12 IOSurface 和音轨 PCM，通过 Canvas / Metal 显示画面，通过 scoop.audio 输出音频；也可接入自己的硬件后端或 CPU 软件解码器。
 
-## 运行 demo
+系统视频后端面向本地、逐行、8-bit SDR、视频范围 BT.709。软件示例用 FFmpeg 在 CPU 解码，libswscale / libswresample 提供 RGBA8 和 48 kHz 双声道 float32。测试覆盖 H.264、AAC 和 44.1 kHz 单声道 WAV。字幕解析、弹幕布局和多音轨选择由消费方实现。
 
-在 macOS 图形会话中，使用已安装的 Scoop 工具链，从仓库根目录运行。
+## 运行与依赖
 
-```sh
+使用包含本轮编译器和原生链接修正的 Scoop 工具链，在 macOS 图形会话中运行：
+
+~~~sh
 scoop run --example demo --release
-scoop run --example demo --release -- scoop.ui.video/tests/data/video.mp4
-```
+scoop run --example demo --release -- scoop.ui.video/tests/data/video-audio.mp4
+~~~
 
-第一条命令打开带“打开视频…”按钮的窗口。第二条命令直接播放仓库内的一秒测试片，把路径换成自己的本地文件即可。按钮可以更换视频，画面左下角的控件支持暂停、继续和片尾重播。聚焦播放按钮后也可以按空格。文件打开失败时，窗口显示原因，可以重新选择。[Demo 源码](scoop.ui.video/examples/demo/src/main.scoop)
+Demo 支持选文件、静音、暂停、继续、片尾重播及错误提示。[Demo 源码](scoop.ui.video/examples/demo/src/main.scoop)
 
-## 在其他 UI 中使用
+根清单使用相邻 scoop-base-cones 中的音频源码，包含 PCM 流暂停 / 恢复。消费方声明：
 
-在消费方的 `Cone.toml` 中添加组件库的相对路径，并在 Scoop 组件的 `render()` 中直接返回一个 `View`。
-
-```toml
+~~~toml
 [dependencies]
 "scoop:scoop.ui.video" = { path = "../scoop-video/scoop.ui.video", version = "0.1.0" }
-```
 
-```scoop
+[overrides]
+"scoop:scoop.audio" = { path = "../scoop-base-cones/src/scoop.audio" }
+~~~
+
+本地尚未更新安装工具链时，可直接使用本轮构建的开发命令。从工作区根设置：
+
+~~~sh
+SCOOP_VIDEO_BIN=../scoop/target/release/scoop
+SCOOP_VIDEO_COMPILER=../scoop/target/release/scoopc
+SCOOP_VIDEO_SYSROOT=../scoop-install/toolchains/0.1.0-alpha.1-aarch64-apple-darwin
+
+"$SCOOP_VIDEO_BIN" run --example demo --release \
+  --sysroot "$SCOOP_VIDEO_SYSROOT" --scoopc "$SCOOP_VIDEO_COMPILER" \
+  --linker "$SCOOP_VIDEO_SYSROOT/libexec/llvm/bin/ld.lld" \
+  -- scoop.ui.video/tests/data/video-audio.mp4
+~~~
+
+安装目录中的旧版 f8c910eb4a93 不能完成新实现的 release 构建。当前源码修正了晚期不可达分支的 GC 站点清理，以及动态依赖通过绝对路径别名加载的解析；没有修改已安装的工具。
+
+## 组件与控制器
+
+~~~scoop
 import scoop.platform.fs.Path
 import scoop.ui.*
 import scoop.ui.video.*
@@ -30,53 +50,100 @@ import scoop.ui.video.*
 class Movie(private val source: Path, scope: ComponentScope) : Component(scope) {
     public override fun render(): View = videoPlayer(source)
 }
-```
+~~~
 
-默认自动播放、等比缩放，显示播放按钮和进度条。父组件以同一路径重新渲染会保留播放位置，传入新路径会从新文件的开头播放。卸载组件时自动释放播放器和帧资源。
-
-需要自定义按钮时，在父组件中保留一个 `VideoController`，通过 `videoPlayer(controller)` 挂载。控制器在 UI 线程上使用，同一时刻绑定一个视图。下例让视频初始暂停，并由宿主提供按钮。
-
-```scoop
-import scoop.ui.component.*
-
-class CustomMovie(source: Path, scope: ComponentScope) : Component(scope) {
-    private val player = VideoController(source, autoPlay = false)
-
-    public override fun render(): View {
-        val video = player
-        return column {
-            button("播放 / 暂停", { video.toggle() })
-            item(videoPlayer(video) { showControls = false }) { grow = 1.0 }
-        }
-    }
-}
-```
+同一路径重新渲染保留播放位置，换路径从头播放。需要独立控件时保留 VideoController(source, autoPlay = false)，用 videoPlayer(controller) 挂载。同一控制器同一时刻只能挂载到一个视图，在 UI 线程操作。
 
 | API | 行为 |
 | --- | --- |
-| `play()`、`pause()`、`toggle()` | 可以在挂载前设置播放意图。到达片尾后调用 `play()` 会从头重播。 |
-| `playbackState`、`progress` | 读取 UI 线程上的当前快照。状态为 `Playing`、`Paused`、`Ended` 或 `Failed`，进度范围为 0 到 1。 |
-| `showControls`、`autoFocus` | 控制内置按钮和进度条，或在挂载时为按钮请求键盘焦点。默认显示控件，由宿主决定初始焦点。 |
-| `onEnded`、`onError` | 每次播放结束或打开失败时在 UI 线程回调。错误回调收到原因字符串，默认交给宿主的 UI 错误处理。 |
+| play()、pause()、toggle() | 挂载前可设置播放意图；片尾 play() 从零重播 |
+| seek(Duration) | 重定位两个解码器，清理旧帧；暂停时也能显示新预览。负位置报错，已知时长内做截断 |
+| position、duration、progress、snapshot | 媒体时间、可选时长、0～1 进度及音画 / 等待状态快照 |
+| droppedVideoFrames | 本次挂载期间播放器和异步解码器丢弃的视频帧数 |
+| volume、muted | 0～1 的有限线性增益与显式静音；静音和无音轨不要求音频设备 |
+| syncPolicy | 下一次播放更新使用自定义同步决策 |
+| options 的 showControls、autoFocus | 内置控件与初始焦点 |
+| options 的 onFrame、onEnded、onError | UI 线程回调。错误收到原因字符串，默认交给宿主处理 |
 
-## 工作区与验证
+路径形式的 options 可更新音量、静音、同步和浮层；调用方持有控制器时直接设置控制器。解码器工厂在挂载时选择。
 
-库的 groupId 为 `scoop`，示例的 groupId 为 `scoop.examples`。两个示例已登记在 `scoop.ui.video/Cone.toml`，可在工作区根使用 `--example demo`、`--example ui` 或 `--examples` 选择。
+## 系统与自定义解码
+
+控制器构造参数和路径形式的 options 提供 videoDecoder / audioDecoder 工厂，默认分别为 SystemVideoDecoder / SystemAudioDecoder。AVFoundation 根据系统能力选择视频解码实现；调用方可替换成自己的实现。
+
+| 接口 | 责任 |
+| --- | --- |
+| VideoDecoder | UI 线程立即返回 Pending、Frame、Ended 或 Failed；处理目标时间、跳转序号和丢帧界限 |
+| VideoFrame | 真实时间戳、尺寸、绘制和关闭；返回后所有权转给播放器 |
+| ImageVideoFrame | 包装在呈现线程创建的普通 Image |
+| RgbaVideoFrame | 后台交付 RGBA 字节，首次绘制时在 UI 创建图像；未呈现的帧可直接丢弃 |
+| AudioDecoder | 查询音轨状态，按请求启动 / 停止，立即提供已有的 48 kHz 双声道 PCM |
+| VideoReader / AudioReader | 可阻塞的读者，由 AsyncVideoDecoder / AsyncAudioDecoder 在专用线程执行 |
+
+视频邮箱最多一个可交付帧和一个未来帧，音频邮箱最多一个 PCM 块。慢解码返回 Pending，保持上一帧或等待 / 追赶，不访问空帧。重定位拒绝旧序号的结果。异步 close 在锁外等待当前这次有限读取及清理，避免宿主退出时遗留工作线程；播放轮询和暂停不等待解码。
+
+[完整接口](scoop.ui.video/src/decoding.scoop) · [真实 FFmpeg 读者](scoop.ui.video/examples/software/src/readers.scoop) · [软件示例](scoop.ui.video/examples/software/README.md)
+
+## 同步策略
+
+syncPolicy(PlaybackSyncContext) 返回 PlaybackSyncDecision。上下文含墙钟候选时间、音频消费时间、视频帧时间、时长、运行 / 等待状态和丢帧数；决策指定媒体位置、是否推进、视频丢帧界限、音频追赶界限和独立的 audioAdvancing。
+
+- audioClockSync 默认跟随音频消费，欠载时保持媒体时间；静音 / 无音轨时使用单调时钟。
+- wallClockSync 继续墙钟，丢弃迟到视频，让旧音频追赶。
+- 自定义策略可暂停 PCM 消费并保留队列，让慢视频追上，也可独立控制音频和视频的推进。
+
+PCM 队列容量为 100 ms，UI 仅用 tryWrite，短写保留余部。时间空隙补静音，重叠样本裁去，EOF 后按已知视频时长补尾。consumedFrames 是混音器取走的位置；设备与显示器仍有延迟，策略可按应用需要调整。[音频合同](docs/audio.md) · [同步 API](scoop.ui.video/src/synchronization.scoop)
+
+## 字幕、弹幕和多个浮层
+
+VideoPlayerOptions.overlays 是按顺序叠加的 VideoOverlay 列表。每层可为 Canvas 回调或普通 UI View，分别配置 opacity 和 BlendMode。VideoOverlayContext 提供控制器、媒体快照、视口和等比缩放后的视频矩形。
+
+~~~scoop
+import scoop.graphics.*
+
+public fun decoratedPlayer(player: VideoController, subtitles: View): View =
+    videoPlayer(player) {
+        overlays.add(videoOverlay(
+            { canvas, info ->
+                val x = (info.snapshot.position.inWholeMilliseconds % 1000L).toDouble()
+                canvas.drawRect(Rect(x, 24.0, 100.0, 20.0), Paint(Color.White))
+            },
+            opacity = 0.8
+        ))
+        overlays.add(videoOverlay(subtitles, opacity = 0.9))
+    }
+~~~
+
+每层独立保存 / 恢复 Canvas 状态并裁剪到视口，普通 View 保留挂载、状态、输入和焦点语义。内置控件最后绘制。字幕 View 可通过 onFrame 更新状态；软件示例同时展示移动弹幕和 UI 字幕。[浮层 API](scoop.ui.video/src/overlays.scoop)
+
+## 示例与验证
 
 | 成员 | 用途 |
 | --- | --- |
-| `scoop.ui.video` | 可被其他 Cone 依赖的库。封装原生播放器、双平面生命周期、着色器和 UI 绘制。 |
-| `scoop.ui.video/examples/demo` | 通过 `--example demo` 选择的示例。使用组件库的公开接口、Scoop 按钮和系统文件选择器。 |
-| `scoop.ui.video/examples/ui` | 挂载同一组件的 4K60 采集程序，负责固定采集窗口、CSV 和单帧 Metal capture。 |
+| scoop.ui.video | 组件、解码接口、系统后端、同步和浮层 |
+| examples/demo | 系统解码、文件选择和控件 |
+| examples/ui | 4K60 采集、CSV 和单帧 Metal capture |
+| examples/software | FFmpeg CPU 音视频解码与可选同步策略 |
 
-```sh
+~~~sh
 scoop build --workspace --release
-scoop build --examples --release
 scoop test --workspace --release
-```
+scoop test --workspace --release --ignored
+~~~
 
-组件的窗口测试使用内置的 1 秒 H.264 测试片，覆盖初始暂停、播放控制、片尾重播、切换文件和打开失败回调。
+软件示例需要 FFmpeg 开发 SDK 和匹配其最低部署版本。本机 SDK 的部分间接依赖要求 macOS 27.2，完整构建和软件测试使用：
 
-2026-12-12 使用 `~/.scoop` 的 Scoop `0.1.0-alpha.1`（`f8c910eb4a93`）在本机 macOS AArch64、release 模式验证：库及测试和两个登记示例检查通过，两个示例原生构建通过，两项库测试全部通过。原生采集示例由 `scoop build --example ui --release` 或 `make ui` 构建。
+~~~sh
+scoop build --examples --release \
+  --library-path /opt/homebrew/opt/ffmpeg/lib --macos-deployment-target 27.2
+scoop test --example software --release \
+  --library-path /opt/homebrew/opt/ffmpeg/lib --macos-deployment-target 27.2
+scoop test --example software --release --ignored \
+  --library-path /opt/homebrew/opt/ffmpeg/lib --macos-deployment-target 27.2
+~~~
 
-独立 Skia 基线保存在 `probes/skia`。原始 trace 与日志保存在本机的 `artifacts/`，重录步骤和逐帧数据见两份实测记录。[UI 合成](docs/ui-trace.md) · [独立 Skia](docs/skia-trace.md)
+旧安装用户使用开发 scoop，并添加上文的 sysroot、scoopc 和 linker 参数。普通窗口测试使用独立进程，设备用例显式选择。运行 sh scripts/make-audio-clips.sh 可重建小音频素材。
+
+2026-12-12 本机 macOS AArch64 release 验证覆盖系统音轨和 NV12、CPU 解码、慢解码、暂停 / 跳转 / 重播 / 换源、失步策略及多层混合，结果见[实现设计](docs/PLAYBACK-DESIGN.md)。原始日志保存在仓库外。
+
+[UI 采集](docs/ui-trace.md) · [独立 Skia 基线](docs/skia-trace.md)

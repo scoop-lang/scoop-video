@@ -20,7 +20,6 @@ internal fun openPlayer(
     device: Ptr<Unit>,
     queue: Ptr<Unit>,
     path: Ptr<Byte>,
-    playing: Boolean,
     wake: FunPtr<(Ptr<Unit>) -> Int>,
     context: Ptr<Unit>
 ): Ptr<Unit>?
@@ -37,17 +36,8 @@ internal fun framePlanes(player: Ptr<Unit>): Planes
 @Extern(name = "sv_complete")
 internal fun completeFrame(player: Ptr<Unit>, accepted: Boolean)
 
-@Extern(name = "sv_state")
-internal fun playerState(player: Ptr<Unit>): Int
-
-@Extern(name = "sv_set_playing")
-internal fun setPlaying(player: Ptr<Unit>, playing: Boolean)
-
 @Extern(name = "sv_error")
 internal fun playerError(player: Ptr<Unit>): Ptr<Int8>?
-
-@Extern(name = "sv_progress")
-internal fun playerProgress(player: Ptr<Unit>): Double
 
 // The R8/RG8 child images and the drawable have matching sRGB tags. Their
 // samples are NV12 code values; do the video-range and transfer transforms once.

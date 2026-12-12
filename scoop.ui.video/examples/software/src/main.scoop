@@ -1,0 +1,121 @@
+package scoop.examples.video.software
+
+import scoop.graphics.*
+import scoop.platform.env.arguments
+import scoop.platform.fs.Path
+import scoop.time.Duration
+import scoop.text.toLongOrNone
+import scoop.ui.*
+import scoop.ui.component.*
+import scoop.ui.video.*
+
+fun main() {
+    val args = arguments()
+    if (args.size < 2L || args.size > 5L)
+        throw IllegalArgumentException(
+            Some(
+                "Usage: video-software video.mp4 [video-delay-ms [audio-delay-ms [audio|wall|video]]]"
+            )
+        )
+    val source = Path.fromOsString(args[1L])
+    val videoDelay = if (args.size > 2L) delay(args[2L].decodeUtf8Lossy()) else Duration.ZERO
+    val audioDelay = if (args.size > 3L) delay(args[3L].decodeUtf8Lossy()) else Duration.ZERO
+    val sync = if (args.size > 4L) policy(args[4L].decodeUtf8Lossy()) else policy("audio")
+    runUiApplication(
+        "Software video decoder",
+        { scope -> SoftwareMovie(source, videoDelay, audioDelay, sync, scope) }
+    )
+}
+
+private fun policy(name: String): VideoSyncPolicy = when (name) {
+    case "audio" -> ({ context -> audioClockSync(context) })
+    case "wall" -> ({ context -> wallClockSync(context) })
+    case "video" ->
+        (
+            { context ->
+                val position = context.audioTime ?: context.wallTime
+                val last = context.videoTime ?: Duration.ZERO
+                val late = position > last + Duration.milliseconds(150L)
+                PlaybackSyncDecision(
+                    position, context.playing && !context.audioPending && !late,
+                    if (position > Duration.milliseconds(150L))
+                        position - Duration.milliseconds(150L)
+                    else
+                        Duration.ZERO
+                )
+            }
+        )
+    else -> throw IllegalArgumentException(Some("Unknown synchronization policy"))
+}
+
+private fun delay(text: String): Duration {
+    val value = text.toLongOrNone() ?: throw IllegalArgumentException(Some("Invalid decoder delay"))
+    if (value < 0L) throw IllegalArgumentException(Some("Negative decoder delay"))
+    return Duration.milliseconds(value)
+}
+
+private class SoftwareMovie(
+    source: Path,
+    videoDelay: Duration,
+    audioDelay: Duration,
+    sync: VideoSyncPolicy,
+    scope: ComponentScope
+) : Component(scope) {
+    private val player = VideoController(
+        source,
+        videoDecoder = { context ->
+            AsyncVideoDecoder { SoftwareVideoReader(context.source, videoDelay) }
+        },
+        audioDecoder = { path -> AsyncAudioDecoder { SoftwareAudioReader(path, audioDelay) } },
+        syncPolicy = sync
+    )
+    private val time = state(Duration.ZERO)
+    private var audioWaits = 0L
+
+    public override fun render(): View {
+        val view = this
+        val caption = column {
+            alignment = CrossAlignment.Center
+            item(empty()) { grow = 1.0 }
+            label(f"CPU 软件解码 · ${view.time.value.inWholeMilliseconds} ms")
+        }
+        return videoPlayer(player) {
+            overlays
+                .add(
+                    videoOverlay(
+                        { canvas, info ->
+                            val width = info.viewport.width
+                            val x = width -
+                                (info.snapshot.position.inWholeMilliseconds % 3000L).toDouble() /
+                                3000.0 *
+                                width
+                            canvas
+                                .drawRect(
+                                    Rect(x, 24.0, 100.0, 20.0),
+                                    Paint(Color(1.0, 0.8, 0.1, 0.8))
+                                )
+                        },
+                        opacity = 0.8
+                    )
+                )
+            overlays.add(videoOverlay(caption, opacity = 0.9))
+            onFrame = { snapshot ->
+                if (snapshot.audioPending) view.audioWaits += 1L
+                if (snapshot.position.inWholeMilliseconds /
+                    100L !=
+                    view.time.value.inWholeMilliseconds /
+                    100L
+                )
+                    view.time.value = snapshot.position
+            }
+            onEnded = {
+                println(
+                    f"Software playback ended; dropped frames: ${
+                        view.player.droppedVideoFrames
+                    }; audio waits: ${view.audioWaits}"
+                )
+                view.scope.application.requestExit()
+            }
+        }
+    }
+}

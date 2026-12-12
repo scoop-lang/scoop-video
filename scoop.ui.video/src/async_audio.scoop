@@ -1,0 +1,168 @@
+package scoop.ui.video
+
+import scoop.platform.concurrent.ConditionVariable
+import scoop.platform.concurrent.Mutex
+import scoop.platform.concurrent.Thread
+import scoop.time.Duration
+
+/** Adapts a blocking CPU reader to one bounded, nonblocking PCM mailbox. */
+public class AsyncAudioDecoder public constructor(create: () -> AudioReader) : AudioDecoder {
+    private val lock = Mutex()
+    private val changed = ConditionVariable(lock)
+    private var stopped = false
+    private var active = false
+    private var revision = 0L
+    private var requested = Duration.ZERO
+    private var state = AudioAvailability.Pending
+    private var total: Duration? = None
+    private var pending: AudioPcmBlock? = None
+    private var offset = 0L
+    private var ended = false
+    private var problem: String? = None
+
+    private val worker = Thread.start { run(create) }
+
+    public override val availability: AudioAvailability get() = lock.withLock { state }
+    public override val duration: Duration? get() = lock.withLock { total }
+
+    public override fun start(position: Duration) {
+        lock
+            .withLock {
+                if (stopped) return@withLock
+                requested = position
+                revision += 1L
+                active = true
+                pending = None
+                offset = 0L
+                ended = false
+                changed.broadcast()
+            }
+    }
+
+    public override fun poll(samples: MutableArray<Float>): AudioDecodeResult = lock
+        .withLock {
+            val error = problem
+            if (error != None) return@withLock AudioDecodeResult.Failed(error!!)
+            val block = pending ?:
+                return@withLock if (ended || stopped)
+                    AudioDecodeResult.Ended
+                else
+                    AudioDecodeResult.Pending
+            val count = minimum(block.samples.size / 2L - offset, samples.size / 2L)
+            for (i in 0L..<count * 2L)
+                samples[i] = block.samples[offset * 2L + i]
+            val time = block.position + frameTime(offset)
+            offset += count
+            if (offset == block.samples.size / 2L) {
+                pending = None
+                changed.broadcast()
+            }
+            AudioDecodeResult.Samples(time, count.toInt())
+        }
+
+    public override fun stop() {
+        lock
+            .withLock {
+                active = false
+                revision += 1L
+                pending = None
+                ended = false
+                changed.broadcast()
+            }
+    }
+
+    private fun run(create: () -> AudioReader) {
+        var reader: AudioReader? = None
+        var seen = -1L
+        try {
+            val source = create()
+            reader = Some(source)
+            val availability = source.availability
+            val duration = source.duration
+            lock
+                .withLock {
+                    state = availability;
+                    total = duration
+                }
+            while (true) {
+                val expectedRevision = seen
+                val current = lock
+                    .withLock {
+                        while (
+                            !stopped &&
+                                (
+                                    !active ||
+                                        (
+                                            (pending?.position != None || ended) &&
+                                                revision ==
+                                                expectedRevision
+                                        )
+                                )
+                        )
+                            changed.await()
+                        (revision, requested)
+                    }
+                if (lock.withLock { stopped }) break
+                if (seen != current._1) {
+                    source.seek(current._2)
+                    seen = current._1
+                }
+                val result = source.read()
+                val length = source.duration
+                val decodedRevision = seen
+                lock
+                    .withLock {
+                        if (!stopped && active && revision == decodedRevision) {
+                            total = length
+                            when (result) {
+                                case Block(val block) -> {
+                                    pending = Some(block);
+                                    offset = 0L
+                                }
+
+                                case Ended -> ended = true
+
+                                case Missing -> {
+                                    state = AudioAvailability.Missing;
+                                    ended = true
+                                }
+
+                                case Failed(val message) -> {
+                                    state = AudioAvailability.Failed(message)
+                                    problem = Some(message)
+                                    ended = true
+                                }
+                            }
+                        }
+                        Unit
+                    }
+                Unit
+            }
+        } catch (error: Throwable) {
+            lock
+                .withLock {
+                    if (!stopped) {
+                        val message = decoderProblem(error)
+                        state = AudioAvailability.Failed(message)
+                        problem = Some(message)
+                    }
+                    Unit
+                }
+        } finally {
+            reader?.close()
+        }
+    }
+
+    public override fun close() {
+        lock
+            .withLock {
+                if (stopped) return@withLock
+                stopped = true
+                pending = None
+                changed.broadcast()
+            }
+        worker.dispose()
+    }
+}
+
+private fun minimum(left: Long, right: Long): Long = if (left < right) left else right

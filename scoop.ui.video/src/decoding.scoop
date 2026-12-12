@@ -1,0 +1,170 @@
+package scoop.ui.video
+
+import scoop.graphics.*
+import scoop.graphics.native.GpuDevice
+import scoop.platform.fs.Path
+import scoop.time.Duration
+
+/** A transferred video frame. Close releases its image or native backing once. */
+public interface VideoFrame : Closeable {
+    public val position: Duration
+    public val size: Size
+    public fun draw(canvas: Canvas, destination: Rect)
+}
+
+/** An image created on the presentation thread, owned by this video frame. */
+public class ImageVideoFrame public constructor(
+    private val image: Image,
+    public override val position: Duration
+) : VideoFrame {
+    public override val size: Size = Size(image.width.toDouble(), image.height.toDouble())
+    public override fun draw(canvas: Canvas, destination: Rect) {
+        canvas.drawImage(image, destination)
+    }
+    public override fun close() {
+        image.close()
+    }
+}
+
+/** Thread-neutral RGBA pixels; the presentation thread creates and owns the Image. */
+public class RgbaVideoFrame public constructor(
+    private val width: Int,
+    private val height: Int,
+    private val pixels: Array<Byte>,
+    public override val position: Duration
+) : VideoFrame {
+    private var image: Image? = None
+    private var closed = false
+    public override val size: Size = Size(width.toDouble(), height.toDouble())
+    init {
+        if (width <=
+            0 ||
+            height <=
+            0 ||
+            pixels.size %
+            4L !=
+            0L ||
+            pixels.size /
+            4L !=
+            width.toLong() *
+            height.toLong()
+        )
+            throw IllegalArgumentException(Some("Invalid RGBA video frame dimensions"))
+    }
+    public override fun draw(canvas: Canvas, destination: Rect) {
+        if (closed) throw IllegalStateException(Some("Video frame is closed"))
+        val current = image ?: Image.fromRgba(width, height, pixels)
+        image = Some(current)
+        canvas.drawImage(current, destination)
+    }
+    public override fun close() {
+        if (closed) return
+        closed = true
+        val current = image
+        image = None
+        current?.close()
+    }
+}
+
+/** Pending is ordinary starvation; only Failed reports a decoding error. */
+public enum VideoDecodeResult {
+    Pending, Frame(VideoFrame), Ended, Failed(String)
+}
+
+/** A nonblocking request; revision changes only for a playback discontinuity. */
+public struct VideoDecodeRequest(
+    val position: Duration,
+    val playing: Boolean,
+    val revision: Long,
+    val discardBefore: Duration
+)
+
+/** Per-mount source and optional rendering device, borrowed until decoder.close(). */
+public class VideoDecoderContext internal constructor(
+    public val source: Path,
+    public val device: GpuDevice?,
+    internal val notify: ForeignCallback<(Ptr<Unit>) -> Int>
+)
+
+/** UI-thread decoder. poll never waits; asynchronous reader close joins its worker. */
+public interface VideoDecoder : Closeable {
+    public val duration: Duration?
+    public fun poll(request: VideoDecodeRequest): VideoDecodeResult
+    public fun discardedFrames(): Long = 0L
+}
+
+/** A blocking software reader, owned exclusively by AsyncVideoDecoder's worker. */
+public interface VideoReader : Closeable {
+    public val duration: Duration?
+    public fun seek(position: Duration)
+    public fun read(): VideoDecodeResult
+}
+
+public typealias VideoDecoderFactory = (VideoDecoderContext) -> VideoDecoder
+
+public enum AudioAvailability {
+    Pending, Present, Missing, Failed(String)
+}
+
+/** Samples refers to the stereo prefix written into the caller's buffer. */
+public enum AudioDecodeResult {
+    Pending, Samples(Duration, Int), Ended, Failed(String)
+}
+
+/** UI-thread, nonblocking producer of interleaved 48 kHz stereo samples. */
+public interface AudioDecoder : Closeable {
+    public val availability: AudioAvailability
+    public val duration: Duration?
+    public fun start(position: Duration)
+    public fun poll(samples: MutableArray<Float>): AudioDecodeResult
+    public fun stop()
+}
+
+/** One owned block from a software reader; timestamps are in the media domain. */
+public class AudioPcmBlock public constructor(
+    public val position: Duration,
+    public val samples: Array<Float>
+) {
+    init {
+        if (samples.size == 0L || samples.size % 2L != 0L)
+            throw IllegalArgumentException(Some("PCM block must contain complete stereo frames"))
+    }
+}
+
+public enum AudioReadResult {
+    Block(AudioPcmBlock), Ended, Missing, Failed(String)
+}
+
+/** A blocking reader, created, repositioned and closed on one decoder worker. */
+public interface AudioReader : Closeable {
+    public val availability: AudioAvailability
+    public val duration: Duration?
+    public fun seek(position: Duration)
+    public fun read(): AudioReadResult
+}
+
+public typealias AudioDecoderFactory = (Path) -> AudioDecoder
+
+internal fun frameTime(frame: Long): Duration = Duration
+    .seconds(
+        frame / 48000L, (frame % 48000L) * 1000000000L / 48000L
+    )
+
+internal fun audioFrame(time: Duration): Long = time.floorSeconds *
+    48000L +
+    (time.nanosecondsOfSecond.toLong() * 48000L + 500000000L) /
+    1000000000L
+
+internal fun mediaSeconds(time: Duration): Double = time.floorSeconds.toDouble() +
+    time.nanosecondsOfSecond.toDouble() /
+    1000000000.0
+
+internal fun secondsTime(seconds: Double): Duration {
+    if (!seconds.isFinite()) throw IllegalArgumentException(Some("invalid media timestamp"))
+    return Duration.nanoseconds((seconds * 1000000000.0).toLong())
+}
+
+internal fun decoderProblem(error: Throwable): String = if (error is Exception)
+    error.message ?: "Decoder operation failed"
+else
+    "Decoder operation failed"

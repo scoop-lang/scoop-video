@@ -1,6 +1,6 @@
 # Scoop UI 的 Metal 采集
 
-在仓库根目录运行采集工具。它以独立窗口挂载工作区的 `videoPlayer` 组件。也可以传入本地视频路径。本次验证使用带 BT.709 标记的 8-bit SDR、视频范围 NV12，支持居中或左侧色度采样。窗口保持视频宽高比，左下角的按钮和空格键可以暂停、继续，在片尾可以重播。普通播放保留音轨，采集模式静音。
+在仓库根目录运行采集工具。它以独立窗口挂载工作区的 `videoPlayer` 组件。也可以传入本地视频路径。本次验证使用带 BT.709 标记的 8-bit SDR、视频范围 NV12，支持居中或左侧色度采样。窗口保持视频宽高比，左下角的按钮和空格键可以暂停、继续，在片尾可以重播。普通播放通过 `scoop.audio` 输出音轨，采集模式在组件 options 中显式静音。
 
 ```sh
 make ui
@@ -9,7 +9,7 @@ make ui
 
 构建使用 `~/.scoop` 的 `0.0.0-dev.20261123` 预编译库。每当 AVPlayer 交付新帧，bridge 从 `CVMetalTextureCache` 取得属于 UI 设备的两个 Metal 纹理，检查原始 IOSurface、平面索引、尺寸和像素格式。两个纹理共享一个 native owner，它保持 `CVPixelBuffer` 与两个 `CVMetalTexture` 存活到 Skia 的 release 回调。[原生平面与所有权](../scoop.ui.video/native/planes.m) · [AVPlayer 时钟与帧交付](../scoop.ui.video/native/player.m)
 
-Scoop 组件直接使用 `UiHost.attach → Element.scene → SceneContext.draw`。它从这块 Canvas 取得 `GpuDevice`，分别用 `R8` 和 `Rg8` 导入 Y、UV，把两个图像着色器绑定到 SkSL，按有限范围 BT.709 还原 RGB，并输出到 sRGB 目标。第二个 UI 绘制块叠加按钮和进度条。AVPlayer 的时间观察器只在有新帧或播放状态改变时通知 UI，暂停时保留最后的 shader。[UI 场景](../scoop.ui.video/src/view.scoop) · [双平面导入与着色器](../scoop.ui.video/src/planes.scoop)
+Scoop 组件直接使用 `UiHost.attach → Element.scene → SceneContext.draw`。它从这块 Canvas 取得 `GpuDevice`，分别用 `R8` 和 `Rg8` 导入 Y、UV，把两个图像着色器绑定到 SkSL，按有限范围 BT.709 还原 RGB，并输出到 sRGB 目标。第二个 UI 绘制块叠加按钮和进度条。播放期间的计时器检查新视频帧；启用音频时也推动 PCM 提交和媒体时钟，暂停时停止计时器并保留最后的 shader。[UI 场景](../scoop.ui.video/src/view.scoop) · [双平面导入与着色器](../scoop.ui.video/src/planes.scoop)
 
 ## 组件拆分后的 4K60 复测
 
