@@ -18,7 +18,7 @@ void sv_record_next_player(id<SVRecording> recording) {
   CVMetalTextureCacheRef cache;
   SVFrame *frame;
   id<SVRecording> recording;
-  BOOL playing, newSample, videoEnded, seeking;
+  BOOL playing, newSample, videoEnded, seeking, tracksConfigured;
   uint64_t seekRevision;
   NSString *error;
   CFTimeInterval began;
@@ -192,8 +192,7 @@ int64_t sv_duration_frames(void *ref) {
   return CMTIME_IS_NUMERIC(time) ? time.value : -1;
 }
 
-void sv_request_time(void *ref, int64_t frame, bool playing, bool seek) {
-  SVPlayer *p = (__bridge SVPlayer *)ref;
+static void requestTime(SVPlayer *p, CMTime target, bool playing, bool seek) {
   p->playing = playing;
   if (p->error)
     return;
@@ -204,7 +203,7 @@ void sv_request_time(void *ref, int64_t frame, bool playing, bool seek) {
       uint64_t revision = ++p->seekRevision;
       __weak SVPlayer *weak = p;
       [p->av pause];
-      [p->av seekToTime:CMTimeMake(frame, 48000)
+      [p->av seekToTime:target
             toleranceBefore:kCMTimeZero
              toleranceAfter:kCMTimeZero
           completionHandler:^(BOOL finished) {
@@ -219,20 +218,25 @@ void sv_request_time(void *ref, int64_t frame, bool playing, bool seek) {
             });
           }];
     }
-    if (p->seeking || p->av.currentItem.status != AVPlayerItemStatusReadyToPlay)
+    AVPlayerItem *item = p->av.currentItem;
+    if (p->seeking || item.status != AVPlayerItemStatusReadyToPlay)
       return;
-    bool advancing = playing && !p->videoEnded;
-    double target = (double)frame / 48000;
+    if (!p->tracksConfigured) {
+      // Muting alone leaves AVPlayer processing audio alongside scoop.audio.
+      for (AVPlayerItemTrack *track in item.tracks) {
+        if ([track.assetTrack.mediaType isEqualToString:AVMediaTypeAudio])
+          track.enabled = NO;
+      }
+      p->tracksConfigured = YES;
+    }
+    float rate = playing && !p->videoEnded ? 1 : 0;
     double current = CMTimeGetSeconds(p->av.currentTime);
-    double difference = target - current;
-    // Anchor starts and material drift, then use a gentle rate correction.
-    if (!isfinite(current) || fabs(difference) > 0.04 ||
-        (p->av.rate == 0) == advancing) {
-      [p->av setRate:advancing ? 1 : 0
-                time:CMTimeMake(frame, 48000)
+    // PCM consumption advances in blocks. Keep a steady rate between anchors.
+    if (!isfinite(current) || fabs(CMTimeGetSeconds(target) - current) > 0.04 ||
+        p->av.rate != rate) {
+      [p->av setRate:rate
+                time:target
           atHostTime:CMClockGetTime(CMClockGetHostTimeClock())];
-    } else if (advancing) {
-      p->av.rate = (float)fmin(1.02, fmax(0.98, 1 + difference * 2));
     }
   } @catch (NSException *exception) {
     p->error = exception.reason ?: @"System video time request failed";
@@ -252,8 +256,10 @@ const char *sv_error(void *ref) {
 }
 
 // The imported images independently retain each frame's IOSurface owner.
-int32_t sv_begin(void *ref) {
+int32_t sv_begin(void *ref, int64_t frame, bool playing, bool seek) {
   SVPlayer *p = (__bridge SVPlayer *)ref;
+  CMTime target = CMTimeMake(frame, 48000);
+  requestTime(p, target, playing, seek);
   p->began = CACurrentMediaTime();
   p->newSample = NO;
   if (p->error)
@@ -261,11 +267,12 @@ int32_t sv_begin(void *ref) {
   if (p->seeking)
     return 0;
   @try {
-    CMTime t = [p->output itemTimeForHostTime:p->began];
-    if (!CMTIME_IS_NUMERIC(t) || ![p->output hasNewPixelBufferForItemTime:t])
+    // Immediately after a re-anchor the output's host-time mapping can still
+    // lead the audio clock by seconds. Pull on the requested media timeline.
+    if (![p->output hasNewPixelBufferForItemTime:target])
       return 0;
     CMTime pts = kCMTimeInvalid;
-    CVPixelBufferRef b = [p->output copyPixelBufferForItemTime:t
+    CVPixelBufferRef b = [p->output copyPixelBufferForItemTime:target
                                             itemTimeForDisplay:&pts];
     if (!b)
       return 0;
