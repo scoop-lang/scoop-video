@@ -1,0 +1,167 @@
+package scoop.ui.video
+
+import scoop.graphics.*
+import scoop.graphics.native.*
+import scoop.time.Duration
+
+/** Presents D3D12VA pictures as R8 / RG8 plane copies on the canvas's D3D12 device. */
+internal class D3D12Presenter private constructor(
+    private val device: GpuDevice,
+    private val handle: Ptr<Unit>
+) : Closeable, HardwarePresenter {
+    private val program = ShaderProgram.compile(nv12Program)
+    private var closed = false
+
+    public override val hardware: Ptr<Unit> get() = handle
+
+    @Unsafe
+    fun bind(frame: Ptr<Unit>): Shader {
+        if (closed) throw IllegalStateException(Some("Video presenter is closed"))
+        val planes = device
+            .withNative { native ->
+                @Unsafe {
+                    return@withNative when (native) {
+                        case D3D12(_, _, _) -> bindPlanes(handle, frame)
+                        else -> throw GraphicsException("D3D12VA frames require a D3D12 device")
+                    }
+                }
+            }
+        val y = planes.y ?: throw GraphicsException("Could not copy the D3D12VA frame")
+        val uv = planes.uv ?: throw GraphicsException("Could not copy the D3D12VA frame")
+        return device
+            .importPlane(y, planes.width, planes.height, dxgiR8, GpuPixelLayout.R8, planes.owner)
+            .use { luma ->
+                @Unsafe {
+                    return@use device
+                        .importPlane(
+                            uv, planes.uvWidth, planes.uvHeight, dxgiRg8, GpuPixelLayout.Rg8,
+                            planes.owner
+                        )
+                        .use { chroma -> nv12Shader(program, luma, chroma, planes.chromaX, 0.0f) }
+                }
+            }
+    }
+
+    @Unsafe
+    public override fun frame(picture: Ptr<Unit>, size: Size, position: Duration): VideoFrame {
+        try {
+            return D3D12VideoFrame(picture, this, size, position)
+        } catch (error: Throwable) {
+            releaseHardware(picture)
+            throw error
+        }
+    }
+
+    public override fun close() {
+        if (closed) return
+        closed = true
+        try {
+            @Unsafe {
+                closeD3D12(handle)
+            }
+        } finally {
+            program.close()
+        }
+    }
+
+    companion object {
+        /** None when the device is not D3D12 or cannot decode video; callers decode on the CPU. */
+        fun open(device: GpuDevice?): D3D12Presenter? {
+            val gpu = device ?: return None
+            if (gpu.backend != GpuBackend.D3D12) return None
+            @Unsafe {
+                val handle = gpu
+                    .withNative { native ->
+                        @Unsafe {
+                            return@withNative when (native) {
+                                case D3D12(val adapter, val d3d, val queue) ->
+                                    openD3D12(adapter, d3d, queue)
+                                else -> None
+                            }
+                        }
+                    } ?:
+                    return None
+                return Some(D3D12Presenter(gpu, handle))
+            }
+        }
+    }
+}
+
+/** A D3D12VA picture; the first draw copies its planes on the UI thread, any thread may close it. */
+private class D3D12VideoFrame(
+    private val handle: Ptr<Unit>,
+    private val presenter: D3D12Presenter,
+    public override val size: Size,
+    public override val position: Duration
+) : VideoFrame {
+    private val paint = Paint(Color.White, antiAlias = false)
+    private var shader: Shader? = None
+    private var closed = false
+
+    public override fun draw(canvas: Canvas, destination: Rect) {
+        if (closed) throw IllegalStateException(Some("Video frame is closed"))
+        val current = shader ?: bind()
+        shader = Some(current)
+        drawNv12(canvas, destination, size, current, paint)
+    }
+
+    private fun bind(): Shader {
+        @Unsafe {
+            return presenter.bind(handle)
+        }
+    }
+
+    public override fun close() {
+        if (closed) return
+        closed = true
+        shader?.close()
+        shader = None
+        @Unsafe {
+            releaseHardware(handle)
+        }
+    }
+}
+
+private val dxgiR8 = 61u
+
+private val dxgiRg8 = 49u
+
+// The copies end in this state; Skia transitions them as it samples.
+private val pixelShaderResource = 128u
+
+@Unsafe
+private fun GpuDevice.importPlane(
+    texture: Ptr<Unit>,
+    width: Int,
+    height: Int,
+    format: UInt,
+    layout: GpuPixelLayout,
+    owner: NativeGpuImageOwner
+): Image = importImage(
+    NativeGpuTexture.D3D12(texture, pixelShaderResource), width, height,
+    NativeGpuFormat.D3D12(format), layout, owner, alpha = GpuImageAlpha.Opaque
+)
+
+@CLayout
+private struct D3D12Planes(
+    val y: Ptr<Unit>?,
+    val uv: Ptr<Unit>?,
+    val width: Int,
+    val height: Int,
+    val uvWidth: Int,
+    val uvHeight: Int,
+    val owner: NativeGpuImageOwner,
+    val chromaX: Float
+)
+
+@Extern(name = "sv_d3d12_open")
+private fun openD3D12(adapter: Ptr<Unit>, device: Ptr<Unit>, queue: Ptr<Unit>): Ptr<Unit>?
+
+@Extern(name = "sv_d3d12_bind")
+private fun bindPlanes(d3d12: Ptr<Unit>, frame: Ptr<Unit>): D3D12Planes
+
+@Extern(name = "sv_d3d12_close")
+private fun closeD3D12(d3d12: Ptr<Unit>)
+
+@Extern(name = "sv_hardware_release")
+private fun releaseHardware(frame: Ptr<Unit>)

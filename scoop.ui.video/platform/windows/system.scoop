@@ -1,0 +1,64 @@
+package scoop.ui.video
+
+import scoop.platform.fs.Path
+import scoop.time.Duration
+
+/**
+ * FFmpeg on a background reader. On a D3D12 canvas, D3D12VA decodes on the presenting
+ * GPU and NV12 planes are copied to textures there; other pictures become RGBA images.
+ */
+public class SystemVideoDecoder public constructor(context: VideoDecoderContext) : VideoDecoder {
+    private val source = context.source
+    private val presenter = D3D12Presenter.open(context.device)
+    private val decoder = startVideo(source, presenter)
+    public override val duration: Duration? get() = decoder.duration
+    public override fun discardedFrames(): Long = decoder.discardedFrames()
+    public override fun poll(request: VideoDecodeRequest): VideoDecodeResult = decoder.poll(request)
+    public override fun close() {
+        try {
+            decoder.close()
+        } finally {
+            presenter?.close()
+        }
+    }
+}
+
+private fun startVideo(source: Path, presenter: D3D12Presenter?): AsyncVideoDecoder {
+    val hardware: HardwarePresenter? = when (presenter) {
+        case Some(val d3d12) -> Some(d3d12)
+        case None -> None
+    }
+    try {
+        return AsyncVideoDecoder { FfmpegVideoReader(source, hardware) }
+    } catch (error: Throwable) {
+        presenter?.close()
+        throw error
+    }
+}
+
+/** FFmpeg's bounded background PCM decoder, resampled to 48 kHz stereo. */
+public class SystemAudioDecoder public constructor(source: Path) : AudioDecoder {
+    private val decoder = AsyncAudioDecoder { FfmpegAudioReader(source) }
+    public override val availability: AudioAvailability get() = decoder.availability
+    public override val duration: Duration? get() = decoder.duration
+    public override fun start(position: Duration) {
+        decoder.start(position)
+    }
+    public override fun poll(samples: MutableArray<Float>): AudioDecodeResult = decoder
+        .poll(samples)
+    public override fun stop() {
+        decoder.stop()
+    }
+    public override fun close() {
+        decoder.close()
+    }
+}
+
+// The FFmpeg decoders need no presentation feedback from the compositor.
+internal fun systemNative(decoder: VideoDecoder): Ptr<Unit>? = None
+
+internal fun completeFrame(player: Ptr<Unit>, accepted: Boolean) {}
+
+// FFmpeg has no presentation-time wake-up like AVPlayer's; while playing, tick on
+// each compositor frame so 60 fps video is not limited by a fixed delay.
+internal val compositorPacesTicks = true

@@ -5,13 +5,26 @@ import scoop.platform.fs.Path
 import scoop.platform.fs.withNativePath
 import scoop.time.Duration
 
+/** Presents hardware pictures that FFmpeg decoded on the presenting GPU. */
+internal interface HardwarePresenter {
+    /**
+     * The device FFmpeg opens its hardware decoder on, valid while the presenter is open:
+     * a VA-API render node path on Linux, a D3D12 presenter on Windows.
+     */
+    val hardware: Ptr<Unit>
+
+    /** Takes ownership of the decoder's picture, releasing it if wrapping fails. */
+    @Unsafe
+    fun frame(picture: Ptr<Unit>, size: Size, position: Duration): VideoFrame
+}
+
 /**
- * FFmpeg video decode. With a presenter, VA-API pictures on its GPU stay in video
+ * FFmpeg video decode. With a presenter, hardware pictures on its GPU stay in video
  * memory; other pictures are converted to sRGB-tagged RGBA8 by libswscale.
  */
-internal class FfmpegVideoReader(source: Path, private val presenter: GlesPresenter?) :
+internal class FfmpegVideoReader(source: Path, private val presenter: HardwarePresenter?) :
     VideoReader {
-    private val input = FfmpegInput(source, false, presenter?.renderNode)
+    private val input = FfmpegInput(source, false, presenter?.hardware)
     init {
         input.check()
     }
@@ -27,14 +40,8 @@ internal class FfmpegVideoReader(source: Path, private val presenter: GlesPresen
             val position = Duration.nanoseconds(frame.time)
             if (frame.status == 2) {
                 val size = Size(frame.width.toDouble(), frame.height.toDouble())
-                val hardware = frame.hardware!!
-                try {
-                    return VideoDecodeResult
-                        .Frame(HardwareVideoFrame(hardware, presenter!!, size, position))
-                } catch (error: Throwable) {
-                    releaseHardware(hardware)
-                    throw error
-                }
+                return VideoDecodeResult
+                    .Frame(presenter!!.frame(frame.hardware!!, size, position))
             }
             val pixels = MutableArray<Byte>(frame.width.toLong() * frame.height.toLong() * 4L) {
                 _
@@ -94,23 +101,14 @@ internal class FfmpegAudioReader(source: Path) : AudioReader {
     }
 }
 
-private class FfmpegInput(source: Path, audio: Boolean, renderNode: String?) : Closeable {
+private class FfmpegInput(source: Path, audio: Boolean, hardware: Ptr<Unit>?) : Closeable {
     private var handle: Ptr<Unit>? = None
     init {
         @Unsafe {
             handle = source
                 .withNativePath { path ->
                     @Unsafe {
-                        return@withNativePath when (renderNode) {
-                            case Some(val node) ->
-                                node
-                                    .withCString { device ->
-                                        @Unsafe {
-                                            return@withCString openInput(path, audio, Some(device))
-                                        }
-                                    }
-                            case None -> openInput(path, audio, None)
-                        }
+                        return@withNativePath openInput(path, audio, hardware)
                     }
                 }
         }
@@ -179,7 +177,7 @@ private struct FfmpegAudio(
 )
 
 @Extern(name = "sv_ffmpeg_open")
-private fun openInput(path: Ptr<Byte>, audio: Boolean, renderNode: Ptr<Int8>?): Ptr<Unit>?
+private fun openInput(path: Ptr<Byte>, audio: Boolean, hardware: Ptr<Unit>?): Ptr<Unit>?
 
 @Extern(name = "sv_ffmpeg_status")
 private fun inputStatus(input: Ptr<Unit>): Int

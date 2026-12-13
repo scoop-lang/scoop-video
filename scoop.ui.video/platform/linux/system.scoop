@@ -24,8 +24,12 @@ public class SystemVideoDecoder public constructor(context: VideoDecoderContext)
 }
 
 private fun startVideo(source: Path, presenter: GlesPresenter?): AsyncVideoDecoder {
+    val hardware: HardwarePresenter? = when (presenter) {
+        case Some(val gles) -> Some(gles)
+        case None -> None
+    }
     try {
-        return AsyncVideoDecoder { FfmpegVideoReader(source, presenter) }
+        return AsyncVideoDecoder { FfmpegVideoReader(source, hardware) }
     } catch (error: Throwable) {
         presenter?.close()
         throw error

@@ -1,6 +1,6 @@
 # Scoop Video
 
-**scoop.ui.video** 是 macOS 和 Linux 的 Scoop UI 视频组件。视频解码、音频解码、同步策略和浮层均有公开接口。macOS 默认通过 AVFoundation 取得 NV12 IOSurface 和音轨 PCM，通过 Canvas / Metal 显示画面；Linux 默认通过 FFmpeg 解码，VA-API 画面以 dma-buf 纹理在 Canvas / GLES 上显示。两个平台都通过 scoop.audio 输出音频，也可接入自己的硬件后端或 CPU 软件解码器。
+**scoop.ui.video** 是 macOS、Linux 和 Windows 的 Scoop UI 视频组件。视频解码、音频解码、同步策略和浮层均有公开接口。macOS 默认通过 AVFoundation 取得 NV12 IOSurface 和音轨 PCM，通过 Canvas / Metal 显示画面；Linux 默认通过 FFmpeg 解码，VA-API 画面以 dma-buf 纹理在 Canvas / GLES 上显示；Windows 默认通过 FFmpeg D3D12VA 在呈现画面的 D3D12 设备上解码，NV12 平面在 GPU 上复制为纹理，在 Canvas / D3D12 上显示。各平台都通过 scoop.audio 输出音频，也可接入自己的硬件后端或 CPU 软件解码器。
 
 系统视频后端的 GPU 路径面向本地、逐行、8-bit SDR、视频范围 BT.709；Linux 上其余画面由 libswscale 转成 RGBA 显示。软件示例用 FFmpeg 在 CPU 解码，libswscale / libswresample 提供 RGBA8 和 48 kHz 双声道 float32。测试覆盖 H.264、AAC 和 44.1 kHz 单声道 WAV。字幕解析、弹幕布局和多音轨选择由消费方实现。
 
@@ -37,6 +37,22 @@ WAYLAND_DISPLAY=wayland-test scoop test --workspace --release
 ~~~
 
 `--idle-time=0` 防止 weston 空闲后停发帧回调。默认刷新率约 40 Hz，用于 60 fps 素材时需要提高。
+
+### Windows
+
+Windows 后端使用 FFmpeg 9 的共享库（avcodec-63、avformat-63、avutil-61、swscale-10、swresample-7）。仓库自带对应版本的头文件（[third_party/ffmpeg](scoop.ui.video/third_party/ffmpeg/README.md)），导入库和 DLL 需另行安装，例如 gyan.dev 的 shared 构建。链接器遇到同名的 `.lib` 和 `.dll.a` 会报歧义，因此把导入库单独放进一个目录，再用 `--library-path` 传入：
+
+~~~sh
+FFMPEG=~/scoop/apps/ffmpeg-shared/current
+mkdir -p /c/tmp/ffmpeg-lib
+cp $FFMPEG/lib/lib{avcodec,avformat,avutil,swscale,swresample}.dll.a /c/tmp/ffmpeg-lib/
+sco run --example demo --release --library-path C:/tmp/ffmpeg-lib -- C:/tmp/01.mp4
+sco test scoop.ui.video --release --library-path C:/tmp/ffmpeg-lib
+~~~
+
+运行时 FFmpeg 的 `bin` 目录需在 PATH 中，或者把 DLL 放在程序旁边。
+
+播放器用 Skia 的 `ID3D12Device` 创建 D3D12VA 解码设备。能由 NV12 着色器显示的画面在 Skia 的队列上等待解码 fence 后，把亮度和色度平面复制成 R8 / RG8 纹理再采样，画面不经过内存；其余画面（10-bit、4:4:4、全范围、隔行或其他矩阵）从 GPU 取回后由 libswscale 转成 RGBA。设备不支持视频解码时自动使用 CPU 解码。
 
 PCM 流暂停 / 恢复由 registry 上的 scoop.audio 0.1.1 提供。消费方声明：
 

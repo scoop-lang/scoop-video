@@ -8,13 +8,27 @@
 #include <libswresample/swresample.h>
 #include <libswscale/swscale.h>
 #include <math.h>
-#include <pthread.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 
-#include "hardware.h"
+#ifdef SCOOP_TARGET_OS_LINUX
+#include <pthread.h>
+
+#include "../linux/hardware.h"
+
+// VA-API pictures, decoded on the render node that presents them.
+#define SV_HARDWARE_FORMAT AV_PIX_FMT_VAAPI
+#else
+#define WIN32_LEAN_AND_MEAN
+#include <Windows.h>
+
+#include "../windows/hardware.h"
+
+// D3D12VA pictures, decoded on the device that presents them.
+#define SV_HARDWARE_FORMAT AV_PIX_FMT_D3D12
+#endif
 
 typedef struct {
   AVFormatContext *format;
@@ -43,8 +57,8 @@ typedef struct {
   int gathered_count, deferred;
   int64_t gathered_start;
   bool has_deferred;
-  // VA-API device for the presenting GPU, and a download target for pictures
-  // the NV12 shader cannot present.
+  // Hardware device for the presenting GPU, and a download target for
+  // pictures the NV12 shader cannot present.
   AVBufferRef *hardware;
   AVFrame *download;
   char error[AV_ERROR_MAX_STRING_SIZE];
@@ -80,7 +94,9 @@ static const AVCodec *software_codec(enum AVCodecID id) {
   return NULL;
 }
 
-void *sv_ffmpeg_open(const char *path, bool audio, const char *render_node) {
+// hardware is the presenter's device: a VA-API render node path on Linux, an
+// SVD3D12 on Windows, or NULL to decode on the CPU.
+void *sv_ffmpeg_open(const char *path, bool audio, void *hardware) {
   FfmpegDecoder *decoder = calloc(1, sizeof(*decoder));
   if (!decoder)
     return NULL;
@@ -132,9 +148,18 @@ void *sv_ffmpeg_open(const char *path, bool audio, const char *render_node) {
     goto error;
   decoder->codec->thread_count = 0;
   // Without a usable device, FFmpeg's format negotiation keeps the CPU codec.
-  if (render_node && !audio &&
-      av_hwdevice_ctx_create(&decoder->hardware, AV_HWDEVICE_TYPE_VAAPI,
-                             render_node, NULL, 0) >= 0) {
+  bool accelerated = false;
+  if (hardware && !audio) {
+#ifdef SCOOP_TARGET_OS_LINUX
+    accelerated =
+        av_hwdevice_ctx_create(&decoder->hardware, AV_HWDEVICE_TYPE_VAAPI,
+                               (const char *)hardware, NULL, 0) >= 0;
+#else
+    decoder->hardware = sv_d3d12_device(hardware);
+    accelerated = decoder->hardware != NULL;
+#endif
+  }
+  if (accelerated) {
     decoder->codec->hw_device_ctx = av_buffer_ref(decoder->hardware);
     // The player and asynchronous decoder hold a few pictures at once.
     decoder->codec->extra_hw_frames = 8;
@@ -254,7 +279,6 @@ static int64_t frame_time(FfmpegDecoder *decoder) {
 }
 
 static uint8_t srgb_table[256];
-static pthread_once_t srgb_once = PTHREAD_ONCE_INIT;
 
 static void fill_srgb_table(void) {
   for (int i = 0; i < 256; ++i) {
@@ -266,10 +290,30 @@ static void fill_srgb_table(void) {
   }
 }
 
+#ifdef SCOOP_TARGET_OS_LINUX
+static pthread_once_t srgb_once = PTHREAD_ONCE_INIT;
+
 static const uint8_t *bt709_to_srgb(void) {
   pthread_once(&srgb_once, fill_srgb_table);
   return srgb_table;
 }
+#else
+static INIT_ONCE srgb_once = INIT_ONCE_STATIC_INIT;
+
+static BOOL CALLBACK fill_srgb_once(PINIT_ONCE once, PVOID parameter,
+                                    PVOID *context) {
+  (void)once;
+  (void)parameter;
+  (void)context;
+  fill_srgb_table();
+  return TRUE;
+}
+
+static const uint8_t *bt709_to_srgb(void) {
+  InitOnceExecuteOnce(&srgb_once, fill_srgb_once, NULL, NULL);
+  return srgb_table;
+}
+#endif
 
 // Nanoseconds the current frame stays on screen, from its own duration or the
 // stream's frame rate.
@@ -327,7 +371,7 @@ FfmpegVideo sv_ffmpeg_video(FfmpegDecoder *decoder) {
   } while (time != AV_NOPTS_VALUE &&
            time + frame_span(decoder) <= decoder->video_floor);
   AVFrame *frame = decoder->frame;
-  if (time != AV_NOPTS_VALUE && frame->format == AV_PIX_FMT_VAAPI) {
+  if (time != AV_NOPTS_VALUE && frame->format == SV_HARDWARE_FORMAT) {
     float chromaX;
     if (presentable(frame, &chromaX)) {
       SVHardwareFrame *hardware = sv_hardware_frame(frame, chromaX);

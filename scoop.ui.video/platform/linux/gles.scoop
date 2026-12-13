@@ -8,8 +8,8 @@ import scoop.time.Duration
 internal class GlesPresenter private constructor(
     private val device: GpuDevice,
     private val handle: Ptr<Unit>,
-    val renderNode: String
-) : Closeable {
+    public override val hardware: Ptr<Unit>
+) : Closeable, HardwarePresenter {
     private val program = ShaderProgram.compile(nv12Program)
     private var closed = false
 
@@ -48,6 +48,16 @@ internal class GlesPresenter private constructor(
             }
     }
 
+    @Unsafe
+    public override fun frame(picture: Ptr<Unit>, size: Size, position: Duration): VideoFrame {
+        try {
+            return HardwareVideoFrame(picture, this, size, position)
+        } catch (error: Throwable) {
+            releaseHardware(picture)
+            throw error
+        }
+    }
+
     public override fun close() {
         if (closed) return
         closed = true
@@ -83,7 +93,7 @@ internal class GlesPresenter private constructor(
                         }
                     } ?:
                     return None
-                return Some(GlesPresenter(gpu, handle, String.fromCString(renderNode(handle))))
+                return Some(GlesPresenter(gpu, handle, renderNode(handle)))
             }
         }
     }
@@ -156,8 +166,9 @@ private struct GlesPlanes(
 @Extern(name = "sv_gles_open")
 private fun openGles(display: Ptr<Unit>): Ptr<Unit>?
 
+/** The render node path, owned by the presenter's native state. */
 @Extern(name = "sv_gles_render_node")
-private fun renderNode(gles: Ptr<Unit>): Ptr<Byte>
+private fun renderNode(gles: Ptr<Unit>): Ptr<Unit>
 
 @Extern(name = "sv_gles_bind")
 private fun bindPlanes(gles: Ptr<Unit>, frame: Ptr<Unit>): GlesPlanes
@@ -166,4 +177,4 @@ private fun bindPlanes(gles: Ptr<Unit>, frame: Ptr<Unit>): GlesPlanes
 private fun closeGles(gles: Ptr<Unit>)
 
 @Extern(name = "sv_hardware_release")
-internal fun releaseHardware(frame: Ptr<Unit>)
+private fun releaseHardware(frame: Ptr<Unit>)
