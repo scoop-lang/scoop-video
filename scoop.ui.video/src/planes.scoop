@@ -28,7 +28,7 @@ internal fun openPlayer(
 internal fun closePlayer(player: Ptr<Unit>)
 
 @Extern(name = "sv_begin")
-internal fun beginFrame(player: Ptr<Unit>): Int
+internal fun beginFrame(player: Ptr<Unit>, frame: Long, playing: Boolean, seek: Boolean): Int
 
 @Extern(name = "sv_planes")
 internal fun framePlanes(player: Ptr<Unit>): Planes

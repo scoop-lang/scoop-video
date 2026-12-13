@@ -3,6 +3,7 @@ package scoop.ui.video
 import scoop.compiler.includeBytes
 import scoop.platform.fs.*
 import scoop.platform.time.MonotonicTimeSource
+import scoop.platform.time.sleep
 import scoop.test.*
 import scoop.time.Duration
 import scoop.ui.*
@@ -98,10 +99,16 @@ private class VideoExercise(
     var finished = false
 }
 
+private enum PlaybackStep {
+    FirstFrame, Pause, SeekPaused, Preview, Resume, SeekBack, CheckSeek, CheckRecovery, Mute, Finish
+}
+
 private class ExerciseView(private val trial: VideoExercise, scope: ComponentScope) :
     Component(scope) {
     private val player = trial.controller
-    private var phase = 0
+    private val withOutput = trial.audio && !trial.muted
+    private var phase = PlaybackStep.FirstFrame
+    private var interruptedAt = Duration.ZERO
     private var ends = 0
     private var pausedAt = 0.0
     private val timer = scope.createDeadline { step() }
@@ -113,62 +120,115 @@ private class ExerciseView(private val trial: VideoExercise, scope: ComponentSco
         timer.schedule(MonotonicTimeSource.now() + Duration.milliseconds(ms))
     }
     private fun step() {
+        val snapshot = player.snapshot
         when (phase) {
-            case 0 -> {
+            case FirstFrame -> {
                 val p = player.native
                 @Unsafe {
                     if (p != None && framePlanes(p!!).y.width == 160) {
                         assertEquals(VideoPlaybackState.Paused, player.playbackState)
                         player.play()
                         player.play()
-                        phase = 1
+                        phase = PlaybackStep.Pause
                     }
                 }
             }
 
-            case 1 ->
+            case Pause ->
                 if (player.progress >= 0.2) {
                     player.pause()
                     player.pause()
                     pausedAt = player.progress
-                    phase = 2
+                    phase = PlaybackStep.SeekPaused
                     after(180L)
                     return
                 }
 
-            case 2 -> {
+            case SeekPaused -> {
                 assertEquals(VideoPlaybackState.Paused, player.playbackState)
                 assertEquals(pausedAt, player.progress)
-                if (trial.audio && !trial.muted) player.muted = true
+                if (withOutput) player.muted = true
                 player.seek(Duration.milliseconds(400L))
-                phase = 6
+                phase = PlaybackStep.Preview
             }
 
-            case 3 -> {
-                if (trial.audio && !trial.muted && player.progress >= 0.45) {
-                    player.volume = 0.05
-                    player.muted = false
-                    phase = 4
-                }
-            }
-
-            case 4 -> {
-                if (player.progress >= 0.9) {
-                    player.muted = true
-                    phase = 5
-                }
-            }
-
-            case 6 -> {
-                if (player.snapshot.videoPosition != None) {
+            case Preview -> {
+                val preview = snapshot.videoPosition
+                if (preview != None) {
                     assertEquals(Duration.milliseconds(400L), player.position)
                     assertEquals(VideoPlaybackState.Paused, player.playbackState)
+                    // Both clips are 12 fps. A preview may start within the preceding frame.
+                    assertTrue(
+                        (preview!! - player.position).absoluteValue <= Duration.milliseconds(84L)
+                    )
                     player.toggle()
-                    phase = 3
+                    phase = PlaybackStep.Resume
                 }
             }
 
-            else -> {}
+            case Resume -> {
+                if (player.progress >= 0.45) {
+                    if (withOutput) {
+                        player.volume = 0.05
+                        player.muted = false
+                    }
+                    phase = PlaybackStep.SeekBack
+                }
+            }
+
+            case SeekBack -> {
+                val halfway = Duration.milliseconds(500L)
+                if ((snapshot.videoPosition ?: Duration.ZERO) >=
+                    halfway &&
+                    (!withOutput || (snapshot.audioPosition ?: Duration.ZERO) >= halfway)
+                ) {
+                    player.seek(Duration.milliseconds(100L))
+                    assertEquals(VideoPlaybackState.Playing, player.playbackState)
+                    val seeking = player.snapshot
+                    assertTrue(seeking.videoPosition == None && seeking.audioPosition == None)
+                    phase = PlaybackStep.CheckSeek
+                }
+            }
+
+            case CheckSeek -> {
+                val video = snapshot.videoPosition ?: Duration.ZERO
+                if (video > Duration.milliseconds(100L) && !snapshot.audioPending) {
+                    assertTrue(
+                        video < Duration.milliseconds(500L),
+                        Some("Stale frame after backward seek")
+                    )
+                    if (withOutput) {
+                        interruptedAt = snapshot.audioPosition!!
+                        assertTrue(interruptedAt > Duration.milliseconds(100L))
+                        assertTrue(
+                            (interruptedAt - video).absoluteValue <= Duration.milliseconds(150L)
+                        )
+                        // Let AVPlayer run past the queued 100 ms of PCM while UI polling stops.
+                        sleep(Duration.milliseconds(400L))
+                        phase = PlaybackStep.CheckRecovery
+                    } else
+                        phase = PlaybackStep.Finish
+                }
+            }
+
+            case CheckRecovery -> {
+                val audio = snapshot.audioPosition ?: Duration.ZERO
+                if (audio >= interruptedAt + Duration.milliseconds(200L)) {
+                    val video = snapshot.videoPosition ?: Duration.ZERO
+                    assertTrue(video > interruptedAt, Some("Still waiting for an old future frame"))
+                    assertTrue((audio - video).absoluteValue <= Duration.milliseconds(150L))
+                    phase = PlaybackStep.Mute
+                }
+            }
+
+            case Mute -> {
+                if (player.progress >= 0.9) {
+                    player.muted = true
+                    phase = PlaybackStep.Finish
+                }
+            }
+
+            case Finish -> return
         }
         after(40L)
     }
@@ -177,6 +237,10 @@ private class ExerciseView(private val trial: VideoExercise, scope: ComponentSco
         assertEquals(1.0, player.progress)
         ends += 1
         if (ends == 1) {
+            assertTrue(
+                phase == PlaybackStep.Finish || phase == PlaybackStep.Mute,
+                Some("Playback ended before the video caught up after seeking")
+            )
             player.muted = trial.muted
             player.play()
         } else

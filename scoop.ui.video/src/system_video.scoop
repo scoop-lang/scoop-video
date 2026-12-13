@@ -55,12 +55,11 @@ public class SystemVideoDecoder public constructor(context: VideoDecoderContext)
     public override fun poll(request: VideoDecodeRequest): VideoDecodeResult {
         val player = native ?: return VideoDecodeResult.Ended
         @Unsafe {
-            requestSystemTime(
+            val changed = beginFrame(
                 player, audioFrame(request.position), request.playing,
                 revision != request.revision
             )
             revision = request.revision
-            val changed = beginFrame(player)
             if (changed < 0) {
                 val message = playerError(player)
                 return VideoDecodeResult
@@ -116,9 +115,6 @@ private class ShaderVideoFrame(
         shader.close()
     }
 }
-
-@Extern(name = "sv_request_time")
-private fun requestSystemTime(player: Ptr<Unit>, frame: Long, playing: Boolean, seek: Boolean)
 
 @Extern(name = "sv_frame_time")
 private fun systemFrameTime(player: Ptr<Unit>): Double
