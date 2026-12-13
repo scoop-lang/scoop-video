@@ -159,9 +159,9 @@ public fun decoratedPlayer(player: VideoController, subtitles: View): View =
 | 成员 | 用途 |
 | --- | --- |
 | scoop.ui.video | 组件、解码接口、系统后端、同步和浮层 |
-| examples/demo | 系统解码、文件选择和控件（macOS、Linux） |
+| examples/demo | 系统解码、文件选择和控件（macOS、Linux、Windows） |
 | examples/ui | 4K60 采集、CSV 和单帧 Metal capture（macOS） |
-| examples/software | FFmpeg CPU 音视频解码与可选同步策略（macOS、Linux） |
+| examples/software | FFmpeg CPU 音视频解码与可选同步策略（macOS、Linux、Windows） |
 
 ~~~sh
 scoop build --workspace --release
@@ -185,3 +185,24 @@ scoop test --example software --release --ignored \
 2026-12-12 本机 macOS AArch64 release 验证覆盖系统音轨和 NV12、CPU 解码、慢解码、暂停 / 跳转 / 重播 / 换源、失步策略及多层混合，结果见[实现设计](docs/PLAYBACK-DESIGN.md)。原始日志保存在仓库外。
 
 [UI 采集](docs/ui-trace.md) · [独立 Skia 基线](docs/skia-trace.md)
+
+## CI 与 registry 发布
+
+[CI](.github/workflows/ci.yml) 在 PR 和推送到 `main` 时运行。Linux x86-64、macOS ARM64 和 Windows x64 使用 Scoop `0.1.0-alpha.3`，检查格式，按 `Cone.lock` 检查组件、构建 release demo 并运行测试。
+
+- Linux 用 headless Weston 和 Mesa 运行组件及软件解码示例的常规测试，包括窗口播放和进度条交互。
+- macOS 和 Windows 运行不依赖 Metal 或 D3D12 设备的测试。Windows 还使用与仓库头文件匹配的 FFmpeg 9.0.2 运行软件解码测试。
+- 真实音频输出设备用例保留为本地 `--ignored` 测试。
+
+CI 用 Scoop PM 生成源码包和索引，复用 `scoop-base-cones` 的脚本在本地模拟 S3 发布、重试和冲突。可以从 Actions 下载 `registry-candidate`。手动运行 [Release](.github/workflows/release.yml) 并输入形如 `scoop/scoop.ui.video/v0.1.0` 的标签，可为所选 Git ref 预演打包。预演不读取发布凭据，也不写入 R2。
+
+正式发布前，在仓库 **Settings → Secrets and variables → Actions** 配置 secrets `R2_ACCESS_KEY_ID`、`R2_SECRET_ACCESS_KEY` 和 variables `R2_ENDPOINT_URL`、`R2_BUCKET_NAME`。空值或 `REPLACE_ME` 会阻止上传。
+
+先将根 [Cone.toml](Cone.toml) 中的工作区版本和本地依赖版本一起更新，刷新 `Cone.lock` 并合入 `main`。在对应提交上推送与包版本一致的标签，例如发布 `0.1.0` 时运行以下命令。
+
+~~~sh
+git tag scoop/scoop.ui.video/v0.1.0
+git push origin refs/tags/scoop/scoop.ui.video/v0.1.0
+~~~
+
+只有推送版本标签才会发布。Release 复用同一提交在 `main` 上通过的 push CI，未查到时重新运行三平台测试。标签与实际包坐标一致且验证通过后，发布作业上传本次的候选包、更新包索引并刷新 registry 首页。同版本的相同内容可安全重试，内容冲突时停止发布。

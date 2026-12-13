@@ -1,0 +1,32 @@
+name: Set up the Scoop registry tools
+description: Install the same Scoop PM and registry writer for packaging and publishing
+runs:
+  using: composite
+  steps:
+    - uses: actions/checkout@v7
+      with:
+        repository: scoop-lang/scoop-base-cones
+        ref: b70b8ed640a0ad56187de071c5d17446a9e5c2192b260565e8c1fa0a2daf294f
+        path: tools
+        sparse-checkout: |
+          .github/actions/install-scoop
+          scripts/registry
+        persist-credentials: false
+    - uses: actions/checkout@v7
+      with:
+        repository: scoop-lang/scoop
+        ref: v0.1.0-alpha.3
+        path: compiler
+        sparse-checkout: tooling/registry
+        persist-credentials: false
+    - uses: ./tools/.github/actions/install-scoop
+      with:
+        version: '0.1.0-alpha.3'
+    - uses: actions/setup-python@v7
+      with:
+        python-version: '3.13'
+    - shell: bash
+      run: |
+        python -m venv "$RUNNER_TEMP/registry"
+        "$RUNNER_TEMP/registry/bin/pip" install 'boto3>=1.38,<2'
+        echo "$RUNNER_TEMP/registry/bin" >> "$GITHUB_PATH"
