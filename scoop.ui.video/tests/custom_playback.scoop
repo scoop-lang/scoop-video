@@ -77,7 +77,7 @@ private class CustomPlaybackTest {
                         .createWindow(
                             windowAttributes {
                                 title = "Custom decoder and overlay test"
-                                level = WindowLevel.AlwaysOnTop
+                                level = testWindowLevel
                             }
                         )
                     window.requestFocus()

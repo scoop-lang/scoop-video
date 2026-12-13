@@ -59,7 +59,7 @@ private class VideoViewTest {
                             .createWindow(
                                 windowAttributes {
                                     title = "Video component test"
-                                    level = WindowLevel.AlwaysOnTop
+                                    level = testWindowLevel
                                 }
                             )
                         window.requestFocus()
@@ -123,14 +123,11 @@ private class ExerciseView(private val trial: VideoExercise, scope: ComponentSco
         val snapshot = player.snapshot
         when (phase) {
             case FirstFrame -> {
-                val p = player.native
-                @Unsafe {
-                    if (p != None && framePlanes(p!!).y.width == 160) {
-                        assertEquals(VideoPlaybackState.Paused, player.playbackState)
-                        player.play()
-                        player.play()
-                        phase = PlaybackStep.Pause
-                    }
+                if (player.imageSize.width == 160.0) {
+                    assertEquals(VideoPlaybackState.Paused, player.playbackState)
+                    player.play()
+                    player.play()
+                    phase = PlaybackStep.Pause
                 }
             }
 

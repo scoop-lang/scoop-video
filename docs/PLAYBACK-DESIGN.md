@@ -57,3 +57,23 @@ release 验证覆盖系统 NV12、系统音轨、CPU 解码、慢视频丢帧、
 - 启动首帧相差 60 ms。跳过启动的 1 秒后，连续 15 分钟提交 22,500 张新画面，时间戳逐帧递增 40 ms。音频消费位置平均领先画面起始时间 15.03 ms，绝对偏差最大 30 ms，首末分钟均值相差 0.07 ms。
 - 两次暂停期间播放位置保持不变。播放中前跳、后跳及暂停跳转的首帧分别比目标早 3、27 和 13 ms，均覆盖目标时间。恢复后音频从目标位置继续，跳至片尾前约 8 秒可正常播放到结束。
 - 18 项常规测试通过，真实设备测试连续通过 3 次。设备用例在播放中停止 UI 轮询 400 ms，检查音频恢复推进后视频也已跟上。仅恢复旧的宿主时钟取帧逻辑时，该检查失败。
+
+## 6. Linux 后端（2026-12-13）
+
+平台代码按 Cone 条件拆分。`src/` 是通用的播放编排、同步、浮层和 NV12 着色器；`platform/darwin`、`native/darwin` 放 AVFoundation / Metal 实现；`platform/linux`、`native/linux` 放 FFmpeg / VA-API / EGL 实现。两个平台的 `SystemVideoDecoder` / `SystemAudioDecoder` 公开构造与行为相同。
+
+- 视频由 `AsyncVideoDecoder` 在后台运行 FFmpeg 读者。Canvas 是 GLES 设备且 EGL 支持 dma-buf 导入时，按 EGL 设备的 render node 打开 VA-API，在呈现画面的 GPU 上解码。工作线程把解码结果映射成 DRM PRIME。UI 线程首次绘制时为 R8 / GR88 两个平面创建 EGLImage，绑定为 `GL_TEXTURE_2D`，以 `NativeGpuTexture.GLES` 导入后由通用 NV12 着色器采样，不经过 CPU。
+- VA surface 一直保留到 Skia 释放纹理为止。纹理和 EGLImage 的删除排队到 UI 线程，在上下文为当前时执行；工作线程丢弃的帧从未绑定过 GL 对象，可以在任意线程关闭。解码器关闭时先 drain 设备，再回收队列。
+- 不适合着色器的画面会下载到内存，经 libswscale 转为 RGBA，包括 10-bit、非 NV12、全范围、隔行、非左侧 / 中心色度位置及非 BT.709 矩阵。没有 VA-API、驱动不支持或 Canvas 不是 GPU 时，整条流走 CPU 解码。未标注矩阵的 HD 画面按 BT.709 处理，未标注的传递函数按 BT.709 / BT.601 的共同曲线处理，两条路径一致。
+- 音频由 FFmpeg 解码，经 libswresample 转为 48 kHz 双声道。单声道按原电平复制到两个声道，与 AVFoundation 相同（libswresample 默认的单声道中置会衰减 -3 dB）。seek 在音轨上预读 100 ms 再裁剪到目标位置，结果与连续解码逐位一致。结尾按音轨时长截掉编码器填充。时间戳以 48 kHz 帧号返回，相邻块按帧对齐。
+- 连续的 PCM 合并成约 4096 帧的块交给 `AsyncAudioDecoder`。该邮箱只保留一个块，每次 UI 轮询最多取走一块；用 AAC 的 1024 帧块时，UI 低于 47 Hz 就会喂不饱 48 kHz，媒体时钟会被拖慢。
+- 混音器每个设备周期报告一次消费位置，PipeWire 默认周期 1024 帧（21.3 ms），超过 60 fps 的帧间隔。`VideoAudio` 在相邻两次报告之间按单调时钟插值：外推不超过最近一个周期，不超过已提交的数据，报告值不回退。
+- Linux 的解码器没有 AVPlayer 那样的出帧唤醒。播放期间每次帧完成后直接请求下一帧，由合成器的帧回调决定节奏；macOS 保持原来 16 ms 的定时补充。
+
+验证使用 Ubuntu 26.04、Intel iHD 26.1.2 驱动（Alder Lake iGPU + Arc A770M）、FFmpeg 8.0、PipeWire。图形会话处于锁屏，测试在 headless weston（GL 渲染器、`--idle-time=0`、120 Hz）上运行；EGL 选中 Arc（renderD129），VA-API 随之在同一块 GPU 上解码。
+
+- 组件库 18 项常规测试通过，真实设备测试连续 3 次通过。窗口用例的测试片经 VA-API / dma-buf 路径呈现。
+- software 示例 5 项常规测试及 3 项真实设备测试通过。
+- 1080p25 H.264 / AAC 播放 12 秒：CPU 路径 25 fps，无丢帧，进程 CPU 58%，RSS 379 MB；VA-API 路径 25 fps，无丢帧，CPU 16%，RSS 221 MB。CPU 路径跟不上 4K60：每帧都晚于 150 ms 的丢帧界限，12 秒内只呈现 1 帧。
+- 4K60 H.264：静音 59.95 fps，丢 1 帧；开声音 58.4 fps，丢 16 帧。加音频插值之前开声音丢 79 帧；加帧回调节奏之前只有 48 fps。
+- macOS 平台代码只做了文件移动和抽取共享函数，本机无法编译 Darwin 目标（缺少 Xcode），未在 macOS 上验证。

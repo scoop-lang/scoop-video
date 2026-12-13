@@ -1,4 +1,4 @@
-#import "../../../native/recording.h"
+#import "../../../native/darwin/recording.h"
 
 @interface SVProbeRecording : NSObject <SVRecording>
 - (instancetype)initWithCSV:(NSString *)path capture:(NSString *)capture;

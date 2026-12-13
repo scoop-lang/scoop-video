@@ -26,7 +26,7 @@ typedef struct {
   size_t pixel_capacity;
   float *pcm;
   size_t pcm_capacity;
-  int64_t next_audio_frame;
+  int64_t next_audio_frame, audio_end;
   char error[AV_ERROR_MAX_STRING_SIZE];
 } SoftwareDecoder;
 
@@ -81,8 +81,20 @@ void *sv_software_open(const char *path, bool audio) {
     decoder->status = 1;
     return decoder;
   }
-  AVCodecParameters *parameters =
-      decoder->format->streams[decoder->stream]->codecpar;
+  AVStream *stream = decoder->format->streams[decoder->stream];
+  decoder->audio_end = -1;
+  if (stream->duration != AV_NOPTS_VALUE) {
+    int64_t end = stream->duration;
+    if (stream->start_time != AV_NOPTS_VALUE)
+      end += stream->start_time;
+    decoder->audio_end =
+        av_rescale_q(end, stream->time_base, (AVRational){1, 48000});
+    if (decoder->format->start_time != AV_NOPTS_VALUE)
+      decoder->audio_end -=
+          av_rescale_q(decoder->format->start_time,
+                       (AVRational){1, AV_TIME_BASE}, (AVRational){1, 48000});
+  }
+  AVCodecParameters *parameters = stream->codecpar;
   const AVCodec *codec = software_codec(parameters->codec_id);
   if (!codec) {
     result = AVERROR_DECODER_NOT_FOUND;
@@ -263,6 +275,13 @@ static int audio_space(SoftwareDecoder *decoder, int frames) {
   return 0;
 }
 
+// Drops encoder padding past the track's declared end.
+static int audio_limit(SoftwareDecoder *decoder, int64_t start, int count) {
+  if (decoder->audio_end < 0 || start + count <= decoder->audio_end)
+    return count;
+  return start < decoder->audio_end ? (int)(decoder->audio_end - start) : 0;
+}
+
 SoftwareAudio sv_software_audio(SoftwareDecoder *decoder) {
   for (;;) {
     int result = next_frame(decoder);
@@ -278,9 +297,10 @@ SoftwareAudio sv_software_audio(SoftwareDecoder *decoder) {
       int count = swr_convert(decoder->resample, &output, room, NULL, 0);
       if (count < 0)
         return (SoftwareAudio){.status = fail(decoder, count)};
+      int64_t start = decoder->next_audio_frame;
+      count = audio_limit(decoder, start, count);
       if (!count)
         return (SoftwareAudio){0};
-      int64_t start = decoder->next_audio_frame;
       decoder->next_audio_frame += count;
       return (SoftwareAudio){1, count,
                              av_rescale_q(start, (AVRational){1, 48000},
@@ -320,6 +340,7 @@ SoftwareAudio sv_software_audio(SoftwareDecoder *decoder) {
                     (const uint8_t **)frame->extended_data, frame->nb_samples);
     if (count < 0)
       return (SoftwareAudio){.status = fail(decoder, count)};
+    count = audio_limit(decoder, start, count);
     if (!count)
       continue;
     decoder->next_audio_frame = start + count;
