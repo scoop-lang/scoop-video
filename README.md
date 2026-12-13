@@ -13,7 +13,7 @@ scoop run --example demo --release
 scoop run --example demo --release -- scoop.ui.video/tests/data/video-audio.mp4
 ~~~
 
-Demo 支持选文件、静音、暂停、继续、片尾重播及错误提示。[Demo 源码](scoop.ui.video/examples/demo/src/main.scoop)
+Demo 支持选文件、静音、暂停、继续、点击进度条跳转、拖动预览、片尾重播及错误提示。[Demo 源码](scoop.ui.video/examples/demo/src/main.scoop)
 
 ### Linux
 
@@ -89,6 +89,8 @@ class Movie(private val source: Path, scope: ComponentScope) : Component(scope) 
 ~~~
 
 同一路径重新渲染保留播放位置，换路径从头播放。需要独立控件时保留 VideoController(source, autoPlay = false)，用 videoPlayer(controller) 挂载。同一控制器同一时刻只能挂载到一个视图，在 UI 线程操作。
+
+时长已知且为正时，可点击内置进度条跳转。按住拖动时音频暂停，滑块跟随指针，停留 500 ms 即可在主画面预览。松开后立即从选定位置继续播放或保持原来的暂停状态。取消拖动会恢复原位置和播放状态。
 
 | API | 行为 |
 | --- | --- |

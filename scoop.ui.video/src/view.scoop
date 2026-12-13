@@ -15,7 +15,7 @@ internal class VideoView(private val props: Props<VideoInput>, scope: ComponentS
     private var opened = false
     private var device: GpuDevice? = None
     private var notify: ForeignCallback<(Ptr<Unit>) -> Int>? = None
-    private val controls = PlaybackControls(scope, { model.toggle() })
+    private val controls = PlaybackControls(scope, { model })
     private val black = Paint(Color.Black, antiAlias = false)
     private val timer = scope.createDeadline { scope.requestFrame() }
     private var reportedEnd = false
@@ -23,7 +23,7 @@ internal class VideoView(private val props: Props<VideoInput>, scope: ComponentS
 
     public override fun onMount() {
         model.attach()
-        model.wake = { scope.requestFrame() }
+        model.wake = { if (scope.isMounted) scope.requestFrame() }
         attached = true
         @Unsafe {
             notify = Some(
@@ -48,7 +48,7 @@ internal class VideoView(private val props: Props<VideoInput>, scope: ComponentS
             next.attach()
             reset()
             model = next
-            model.wake = { scope.requestFrame() }
+            model.wake = { if (scope.isMounted) scope.requestFrame() }
             attached = true
             supplied = input.controller
         }
@@ -66,6 +66,7 @@ internal class VideoView(private val props: Props<VideoInput>, scope: ComponentS
     }
 
     private fun reset() {
+        controls.cancel()
         if (attached) model.detach()
         attached = false
         opened = false
@@ -137,7 +138,7 @@ internal class VideoView(private val props: Props<VideoInput>, scope: ComponentS
         val extent = context.size
         context.draw { paint -> paintVideo(paint.canvas, extent) }
         context.children()
-        if (props.value.options.showControls) controls.draw(context, model)
+        if (props.value.options.showControls) controls.draw(context)
         val drawn = model
         context
             .onFrameComplete { completion ->

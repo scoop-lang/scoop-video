@@ -1357,8 +1357,10 @@ dependencies = [
 test-dependencies = []
 
 [resolutions.nodes.source]
-kind = "path"
-path = "../scoop-base-cones/src/scoop.audio"
+kind = "registry"
+registry = "https://registry.scoop-lang.org/"
+archive = "archives/scoop/scoop.audio/0.1.1.tar.zst"
+sha256 = "ed0e3eddb80d0d412c71d7babd10bad354629c73529524ce69249fb459f30269"
 
 [[resolutions.nodes]]
 coordinate = "scoop:scoop.charset:0.1.0"
@@ -2343,7 +2345,7 @@ kind = "path"
 path = "scoop.ui.video/examples/software"
 
 [[resolutions.nodes]]
-coordinate = "scoop:scoop.audio:0.1.0"
+coordinate = "scoop:scoop.audio:0.1.1"
 kind = "library"
 dependencies = [
     "scoop:scoop.core:0.1.0",
@@ -2352,8 +2354,10 @@ dependencies = [
 test-dependencies = []
 
 [resolutions.nodes.source]
-kind = "path"
-path = "../scoop-base-cones/src/scoop.audio"
+kind = "registry"
+registry = "https://registry.scoop-lang.org/"
+archive = "archives/scoop/scoop.audio/0.1.1.tar.zst"
+sha256 = "ed0e3eddb80d0d412c71d7babd10bad354629c73529524ce69249fb459f30269"
 
 [[resolutions.nodes]]
 coordinate = "scoop:scoop.charset:0.1.0"
@@ -2575,7 +2579,7 @@ sha256 = "73f65107feb353b64877c05dd8aaf040fc3d89e710ab688b7134ffeeeb86df10"
 coordinate = "scoop:scoop.ui.video:0.1.0"
 kind = "library"
 dependencies = [
-    "scoop:scoop.audio:0.1.0",
+    "scoop:scoop.audio:0.1.1",
     "scoop:scoop.core:0.1.0",
     "scoop:scoop.graphics:0.1.0",
     "scoop:scoop.platform:0.1.0",
@@ -2968,7 +2972,7 @@ kind = "path"
 path = "scoop.ui.video/examples/software"
 
 [[resolutions.nodes]]
-coordinate = "scoop:scoop.audio:0.1.0"
+coordinate = "scoop:scoop.audio:0.1.1"
 kind = "library"
 dependencies = [
     "scoop:scoop.core:0.1.0",
@@ -2977,8 +2981,10 @@ dependencies = [
 test-dependencies = []
 
 [resolutions.nodes.source]
-kind = "path"
-path = "../scoop-base-cones/src/scoop.audio"
+kind = "registry"
+registry = "https://registry.scoop-lang.org/"
+archive = "archives/scoop/scoop.audio/0.1.1.tar.zst"
+sha256 = "ed0e3eddb80d0d412c71d7babd10bad354629c73529524ce69249fb459f30269"
 
 [[resolutions.nodes]]
 coordinate = "scoop:scoop.charset:0.1.0"
@@ -3210,7 +3216,7 @@ sha256 = "73f65107feb353b64877c05dd8aaf040fc3d89e710ab688b7134ffeeeb86df10"
 coordinate = "scoop:scoop.ui.video:0.1.0"
 kind = "library"
 dependencies = [
-    "scoop:scoop.audio:0.1.0",
+    "scoop:scoop.audio:0.1.1",
     "scoop:scoop.core:0.1.0",
     "scoop:scoop.graphics:0.1.0",
     "scoop:scoop.platform:0.1.0",
@@ -3934,7 +3940,7 @@ kind = "path"
 path = "scoop.ui.video/examples/ui"
 
 [[resolutions.nodes]]
-coordinate = "scoop:scoop.audio:0.1.0"
+coordinate = "scoop:scoop.audio:0.1.1"
 kind = "library"
 dependencies = [
     "scoop:scoop.core:0.1.0",
@@ -3943,8 +3949,10 @@ dependencies = [
 test-dependencies = []
 
 [resolutions.nodes.source]
-kind = "path"
-path = "../scoop-base-cones/src/scoop.audio"
+kind = "registry"
+registry = "https://registry.scoop-lang.org/"
+archive = "archives/scoop/scoop.audio/0.1.1.tar.zst"
+sha256 = "ed0e3eddb80d0d412c71d7babd10bad354629c73529524ce69249fb459f30269"
 
 [[resolutions.nodes]]
 coordinate = "scoop:scoop.charset:0.1.0"
@@ -4087,7 +4095,7 @@ sha256 = "ab8e9b97a6555f9bbaccd938862e49faa6aa9718cb2c6563ed152fca42b38a94"
 coordinate = "scoop:scoop.ui.video:0.1.0"
 kind = "library"
 dependencies = [
-    "scoop:scoop.audio:0.1.0",
+    "scoop:scoop.audio:0.1.1",
     "scoop:scoop.core:0.1.0",
     "scoop:scoop.graphics:0.1.0",
     "scoop:scoop.platform:0.1.0",
