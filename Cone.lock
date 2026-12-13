@@ -462,7 +462,7 @@ kind = "path"
 path = "scoop.ui.video/examples/demo"
 
 [[resolutions.nodes]]
-coordinate = "scoop:scoop.audio:0.1.0"
+coordinate = "scoop:scoop.audio:0.1.1"
 kind = "library"
 dependencies = [
     "scoop:scoop.core:0.1.0",
@@ -713,7 +713,7 @@ sha256 = "73f65107feb353b64877c05dd8aaf040fc3d89e710ab688b7134ffeeeb86df10"
 coordinate = "scoop:scoop.ui.video:0.1.0"
 kind = "library"
 dependencies = [
-    "scoop:scoop.audio:0.1.0",
+    "scoop:scoop.audio:0.1.1",
     "scoop:scoop.core:0.1.0",
     "scoop:scoop.graphics:0.1.0",
     "scoop:scoop.platform:0.1.0",
