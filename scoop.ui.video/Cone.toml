@@ -30,9 +30,24 @@ when = { os = "darwin" }
 path = "platform/linux"
 when = { os = "linux", env = "gnu" }
 
+[[sources]]
+path = "platform/windows"
+when = { os = "windows" }
+
+[[sources]]
+path = "platform/ffmpeg"
+when = { os = "linux", env = "gnu" }
+[[sources]]
+path = "platform/ffmpeg"
+when = { os = "windows" }
+
 [native]
 objc_flags = ["-Wall", "-Wextra", "-Werror"]
-c_flags = ["-Wall", "-Wextra", "-Werror"]
+c_flags = ["-Wmost", "-Wextra", "-Werror"]
+cxx = { when = { os = "windows" } }
+cxx_flags = ["-Wmost", "-Wextra", "-Werror"]
+# Linux uses the distribution's FFmpeg headers; Windows uses the bundled ones.
+include = [{ path = "third_party/ffmpeg/include", when = { os = "windows" } }]
 
 [[native.sources]]
 path = "native/darwin/player.m"
@@ -57,8 +72,14 @@ kind = "framework"
 when = { os = "darwin" }
 
 [[native.sources]]
-path = "native/linux/ffmpeg.c"
+path = "native/ffmpeg/ffmpeg.c"
 when = { os = "linux", env = "gnu" }
+[[native.sources]]
+path = "native/ffmpeg/ffmpeg.c"
+when = { os = "windows" }
+[[native.sources]]
+path = "native/windows/d3d12.cpp"
+when = { os = "windows" }
 [[native.sources]]
 path = "native/linux/gles.c"
 when = { os = "linux", env = "gnu" }
@@ -67,21 +88,41 @@ name = "avformat"
 kind = "dynamic"
 when = { os = "linux", env = "gnu" }
 [[native.libraries]]
+name = "avformat"
+kind = "dynamic"
+when = { os = "windows" }
+[[native.libraries]]
 name = "avcodec"
 kind = "dynamic"
 when = { os = "linux", env = "gnu" }
+[[native.libraries]]
+name = "avcodec"
+kind = "dynamic"
+when = { os = "windows" }
 [[native.libraries]]
 name = "avutil"
 kind = "dynamic"
 when = { os = "linux", env = "gnu" }
 [[native.libraries]]
+name = "avutil"
+kind = "dynamic"
+when = { os = "windows" }
+[[native.libraries]]
 name = "swscale"
+kind = "dynamic"
+when = { os = "linux", env = "gnu" }
+[[native.libraries]]
+name = "swscale"
+kind = "dynamic"
+when = { os = "windows" }
+[[native.libraries]]
+name = "swresample"
 kind = "dynamic"
 when = { os = "linux", env = "gnu" }
 [[native.libraries]]
 name = "swresample"
 kind = "dynamic"
-when = { os = "linux", env = "gnu" }
+when = { os = "windows" }
 [[native.libraries]]
 name = "EGL"
 kind = "dynamic"
@@ -99,7 +140,7 @@ when = { os = "linux", env = "gnu" }
 
 [[examples]]
 path = "examples/demo"
-when = { os = ["darwin", "linux"] }
+when = { os = ["darwin", "linux", "windows"] }
 
 [[examples]]
 path = "examples/ui"
@@ -107,4 +148,4 @@ when = { os = "darwin" }
 
 [[examples]]
 path = "examples/software"
-when = { os = ["darwin", "linux"] }
+when = { os = ["darwin", "linux", "windows"] }

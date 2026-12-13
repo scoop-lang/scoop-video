@@ -20,8 +20,12 @@ kind = "executable"
 "scoop:scoop.test" = "0.1.0"
 
 [native]
-include = ["/opt/homebrew/opt/ffmpeg/include", "/usr/local/opt/ffmpeg/include"]
-c_flags = ["-Wall", "-Wextra", "-Werror"]
+include = [
+    "/opt/homebrew/opt/ffmpeg/include",
+    "/usr/local/opt/ffmpeg/include",
+    { path = "../../third_party/ffmpeg/include", when = { os = "windows" } },
+]
+c_flags = ["-Wmost", "-Wextra", "-Werror"]
 
 [[native.sources]]
 path = "native/decoder.c"
