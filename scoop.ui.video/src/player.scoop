@@ -111,6 +111,24 @@ public class VideoController public constructor(
     /** Repositions both decoders. Paused seeking requests a fresh preview frame. */
     public fun seek(position: Duration) {
         if (position < Duration.ZERO) throw IllegalArgumentException(Some("negative video seek"))
+        reposition(position)
+        frame?.close()
+        frame = None
+        try {
+            sound?.pause()
+        } catch (error: Throwable) {
+            fail(error)
+        }
+        wake()
+    }
+
+    // Scrubbing has already paused audio. Keep the displayed frame until its replacement arrives.
+    internal fun preview(position: Duration) {
+        if (position != this.position) reposition(position)
+        wake()
+    }
+
+    private fun reposition(position: Duration) {
         selected = bounded(position)
         clock.set(selected, false, MonotonicTimeSource.now())
         revision += 1L
@@ -118,16 +136,8 @@ public class VideoController public constructor(
         videoEnded = false
         videoWaiting = true
         firstFrame = true
-        frame?.close()
-        frame = None
         future?.close()
         future = None
-        try {
-            sound?.pause()
-        } catch (error: Throwable) {
-            fail(error)
-        }
-        wake()
     }
 
     internal val needsTick: Boolean

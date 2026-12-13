@@ -1,0 +1,242 @@
+package scoop.ui.video
+
+import scoop.platform.fs.Path
+import scoop.platform.time.MonotonicTimeSource
+import scoop.test.*
+import scoop.time.Duration
+import scoop.ui.*
+import scoop.window.*
+
+@Test(useProcess = true)
+private class SeekBarTest {
+    private var failure: Throwable? = None
+    private var finished = false
+
+    @Test
+    fun clickDwellReleaseAndCancel() {
+        val player = VideoController(
+            Path.fromString("timeline.mp4"), autoPlay = false, muted = true,
+            videoDecoder = { _ -> AsyncVideoDecoder { TimelineReader() } }
+        )
+        UiHost { host, app, event ->
+            when (event) {
+                case Resumed -> {
+                    val window = app
+                        .createWindow(
+                            windowAttributes {
+                                title = "Video timeline test"
+                                level = testWindowLevel
+                                size = LogicalSize(496.0, 240.0)
+                            }
+                        )
+                    window.requestFocus()
+                    host
+                        .attach(
+                            window,
+                            { scope ->
+                                TimelineTrial(
+                                    host,
+                                    app,
+                                    window,
+                                    player,
+                                    scope,
+                                    { error ->
+                                        failure = error
+                                        finished = true
+                                        app.requestExit()
+                                    }
+                                )
+                            }
+                        )
+                    app
+                        .setControlFlow(
+                            ControlFlow.WaitUntil(MonotonicTimeSource.now() + Duration.seconds(10L))
+                        )
+                }
+
+                case NewEvents(StartCause.Deadline) -> app.requestExit()
+                else -> {}
+            }
+        }
+            .use { host -> Application().run(host) }
+        when (failure) {
+            case Some(val cause) -> throw cause
+            case None -> {}
+        }
+        assertTrue(finished, Some("Timed out waiting for timeline gestures"))
+    }
+}
+
+// Exactly one second per percent, with distinct frames after each seek.
+private class TimelineReader : VideoReader {
+    private var cursor = Duration.ZERO
+    public override val duration: Duration? get() = Some(Duration.seconds(100L))
+    public override fun seek(position: Duration) {
+        cursor = position
+    }
+    public override fun read(): VideoDecodeResult {
+        val time = cursor
+        cursor += Duration.milliseconds(40L)
+        return VideoDecodeResult
+            .Frame(
+                RgbaVideoFrame(1, 1, [0.toByte(), 0.toByte(), 0.toByte(), 255.toByte()], time)
+            )
+    }
+    public override fun close() {}
+}
+
+private enum Step {
+    Click, StartDrag, Move, CheckDwell, Release, CancelDrag, Cancel, Restore, CheckPlaying
+}
+
+private class TimelineTrial(
+    private val host: UiHost,
+    private val app: ActiveApplication,
+    private val window: Window,
+    private val player: VideoController,
+    scope: ComponentScope,
+    private val done: (Throwable?) -> Unit
+) : Component(scope) {
+    public override fun render(): View = videoPlayer(player)
+    private val side = ModifierSides(None, None)
+    private val keys = Modifiers(false, false, false, false, false, false, side, side, side, side)
+
+    private fun pointer(fraction: Double): PointerState {
+        val metrics = window.metrics!!
+        val size = metrics.logicalSize
+        val point = LogicalPosition(76.0 + (size.width - 96.0) * fraction, size.height - 40.0)
+        return PointerState(
+            point,
+            metrics.toPhysical(point),
+            metrics.scaleFactor,
+            keys,
+            InputTime.Event(MonotonicTimeSource.now())
+        )
+    }
+    private fun send(event: PointerEvent) {
+        host.onEvent(app, ApplicationEvent.Window(window.id, WindowEvent.Pointer(event)))
+    }
+    private fun button(fraction: Double, state: ElementState) {
+        send(PointerEvent.Button(pointer(fraction), MouseButton.Left, state, 1))
+    }
+
+    // Give the held gesture its own contact so real mouse movement cannot redirect it.
+    private val id = ContactId(1L)
+    private fun touch(fraction: Double): ContactState = ContactState(
+        id,
+        ContactKind.Touch,
+        pointer(fraction)
+    )
+    private fun contact(event: ContactEvent) {
+        host.onEvent(app, ApplicationEvent.Window(window.id, WindowEvent.Contact(event)))
+    }
+
+    private fun checkPaused(seconds: Long) {
+        assertEquals(VideoPlaybackState.Paused, player.playbackState)
+        assertEquals(Duration.seconds(seconds), player.position)
+        assertEquals(Some(Duration.seconds(seconds)), player.snapshot.videoPosition)
+    }
+
+    private var phase = Step.Click
+    private val timer = scope
+        .createDeadline {
+            try {
+                step()
+            } catch (error: Throwable) {
+                done(Some(error))
+            }
+        }
+    public override fun onMount() {
+        schedule(40L)
+    }
+
+    private fun step() {
+        var delay = 40L
+        when (phase) {
+            case Click ->
+                if (player.snapshot.videoPosition != None) {
+                    button(0.25, ElementState.Pressed)
+                    button(0.25, ElementState.Released)
+                    assertEquals(Duration.seconds(25L), player.position)
+                    phase = Step.StartDrag
+                }
+            case StartDrag ->
+                if (player.snapshot.videoPosition == Some(Duration.seconds(25L))) {
+                    checkPaused(25L)
+                    contact(ContactEvent.Began(touch(0.25)))
+                    contact(ContactEvent.Moved(touch(0.5)))
+                    delay = 300L
+                    phase = Step.Move
+                }
+
+            case Move -> {
+                checkPaused(25L)
+                contact(ContactEvent.Moved(touch(0.75)))
+                delay = 300L
+                phase = Step.CheckDwell
+            }
+
+            case CheckDwell -> {
+                // The old 50% deadline has passed, the new 75% deadline has not.
+                checkPaused(25L)
+                phase = Step.Release
+            }
+
+            case Release ->
+                if (player.snapshot.videoPosition == Some(Duration.seconds(75L))) {
+                    checkPaused(75L)
+                    contact(ContactEvent.Ended(touch(0.75)))
+                    phase = Step.CancelDrag
+                }
+
+            case CancelDrag -> {
+                checkPaused(75L)
+                contact(ContactEvent.Began(touch(0.75)))
+                contact(ContactEvent.Moved(touch(0.5)))
+                phase = Step.Cancel
+            }
+
+            case Cancel ->
+                if (player.snapshot.videoPosition == Some(Duration.seconds(50L))) {
+                    contact(
+                        ContactEvent
+                            .Cancelled(
+                                id,
+                                PointerCancelReason.CaptureLost,
+                                InputTime.Event(MonotonicTimeSource.now())
+                            )
+                    )
+                    phase = Step.Restore
+                }
+            case Restore ->
+                if (player.snapshot.videoPosition == Some(Duration.seconds(75L))) {
+                    checkPaused(75L)
+                    player.play()
+                    button(0.75, ElementState.Pressed)
+                    assertEquals(VideoPlaybackState.Paused, player.playbackState)
+                    send(PointerEvent.Moved(pointer(0.5)))
+                    button(0.25, ElementState.Released)
+                    assertEquals(VideoPlaybackState.Playing, player.playbackState)
+                    delay = 700L
+                    phase = Step.CheckPlaying
+                }
+
+            case CheckPlaying -> {
+                assertEquals(VideoPlaybackState.Playing, player.playbackState)
+                assertTrue(
+                    player.position >
+                        Duration.seconds(25L) &&
+                        player.position <
+                        Duration.seconds(27L)
+                )
+                done(None)
+                return
+            }
+        }
+        schedule(delay)
+    }
+
+    private fun schedule(delay: Long) {
+        timer.schedule(MonotonicTimeSource.now() + Duration.milliseconds(delay))
+    }
+}

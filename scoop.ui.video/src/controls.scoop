@@ -1,12 +1,67 @@
 package scoop.ui.video
 
 import scoop.graphics.*
+import scoop.platform.time.MonotonicTimeSource
 import scoop.surface.*
+import scoop.time.Duration
 import scoop.ui.*
 
-internal class PlaybackControls(scope: ComponentScope, toggle: () -> Unit) {
+private val trackLeft = 76.0
+
+private fun seekFraction(x: Double, width: Double): Double {
+    if (width <= 0.0) return 0.0
+    val fraction = (x - trackLeft) / width
+    return if (fraction < 0.0) 0.0 else if (fraction > 1.0) 1.0 else fraction
+}
+
+private class PlaybackScrub(
+    private val player: VideoController,
+    private val length: Duration,
+    var fraction: Double
+) {
+    private val resume = player.playbackState == VideoPlaybackState.Playing
+    private val origin = player.position
+    init {
+        player.pause()
+    }
+
+    fun preview() {
+        // The duration is exclusive. Request a sample inside the last frame.
+        val end = audioFrame(length)
+        val target = if (fraction == 1.0 && end > 0L)
+            frameTime(end - 1L)
+        else
+            secondsTime(mediaSeconds(length) * fraction)
+        player.preview(target)
+    }
+
+    fun finish(released: Double?) {
+        if (released == None)
+            player.preview(origin)
+        else {
+            fraction = released!!
+            preview()
+        }
+        if (resume) player.play()
+    }
+}
+
+internal class PlaybackControls(
+    private val scope: ComponentScope,
+    private val controller: () -> VideoController
+) {
     private val button = scope.createArea(focusable = true)
     private val focus = scope.focusTarget(button)
+    private val timeline = scope.createArea()
+    private var trackWidth = 0.0
+    private var scrub: PlaybackScrub? = None
+    private val previewTimer = scope.createDeadline { scrub?.preview() }
+    private val drag = scope
+        .drag(
+            timeline, DragOptions(DragAxis.Horizontal, threshold = 0.0),
+            { _ -> trackWidth > 0.0 && canSeek(controller()) },
+            { event -> handle(event) }
+        )
     private val play = scope
         .resource {
             path {
@@ -17,23 +72,77 @@ internal class PlaybackControls(scope: ComponentScope, toggle: () -> Unit) {
             }
         }
     private val white = Paint(Color.White, antiAlias = false)
+    private val thumb = Paint(Color.White)
     private val background = Paint(Color(0.04, 0.07, 0.10, 0.85), antiAlias = false)
     private val track = Paint(Color(0.1, 0.12, 0.14, 0.8), antiAlias = false)
     init {
-        scope.press(button) { toggle() }
+        scope.press(button) { if (!drag.isDragging) controller().toggle() }
+    }
+
+    private fun canSeek(player: VideoController): Boolean = player.playbackState !=
+        VideoPlaybackState.Failed &&
+        (player.duration ?: Duration.ZERO) >
+        Duration.ZERO
+
+    private fun fraction(sample: DragSample): Double = seekFraction(sample.position.x, trackWidth)
+
+    private fun handle(event: DragEvent) {
+        when (event) {
+            case Started(val sample) -> {
+                val player = controller()
+                val length = player.duration ?: return
+                scrub = Some(PlaybackScrub(player, length, fraction(sample)))
+            }
+
+            case Moved(val sample) -> {
+                val active = scrub ?: return
+                val next = fraction(sample)
+                if (next == active.fraction) return
+                active.fraction = next
+            }
+
+            case Ended(val sample) -> return finish(Some(fraction(sample)))
+            case Cancelled(_, _) -> return finish(None)
+        }
+        previewTimer.schedule(MonotonicTimeSource.now() + Duration.milliseconds(500L))
+        scope.requestFrame()
+    }
+
+    private fun finish(released: Double?) {
+        previewTimer.cancel()
+        val active = scrub ?: return
+        scrub = None
+        active.finish(released)
+    }
+
+    fun cancel() {
+        drag.cancel()
     }
 
     fun enable(visible: Boolean, autoFocus: Boolean) {
+        if (!visible) cancel()
+        timeline.scope.enabled = visible
         button.focusable = visible
         button.scope.enabled = visible
         if (visible && autoFocus) focus.handle.requestFocus()
     }
 
-    fun draw(context: SceneContext, model: VideoController) {
+    fun draw(context: SceneContext) {
         val size = context.size
         if (size.width < 62.0 || size.height < 62.0) return
+        val model = controller()
         val bounds = Rect(18.0, size.height - 62.0, 44.0, 44.0)
         context.place(button, bounds)
+        val width = size.width - trackLeft - 20.0
+        val interactive = width > 0.0 && canSeek(model)
+        if (interactive) {
+            // Include the thumb and a comfortable target above and below the line.
+            context.place(timeline, Rect(trackLeft - 7.0, bounds.y + 6.0, width + 14.0, 32.0))
+            context
+                .onFrameComplete { result ->
+                    if (result.submission == FrameSubmission.Accepted) trackWidth = width
+                }
+        }
         context
             .draw { paint ->
                 val canvas = paint.canvas
@@ -50,10 +159,17 @@ internal class PlaybackControls(scope: ComponentScope, toggle: () -> Unit) {
                             child.drawPath(play, white)
                         }
                 }
-                val width = size.width - 96.0
                 if (width > 0.0) {
-                    canvas.drawRect(Rect(76.0, bounds.y + 20.0, width, 4.0), track)
-                    canvas.drawRect(Rect(76.0, bounds.y + 20.0, width * model.progress, 4.0), white)
+                    val filled = width * (scrub?.fraction ?: model.progress)
+                    val top = bounds.y + 20.0
+                    canvas.drawRect(Rect(trackLeft, top, width, 4.0), track)
+                    canvas.drawRect(Rect(trackLeft, top, filled, 4.0), white)
+                    if (interactive) {
+                        val center = Point(trackLeft + filled, top + 2.0)
+                        val radius = if (drag.isDragging) 7.0 else 5.0
+                        canvas.drawCircle(center, radius + 1.0, background)
+                        canvas.drawCircle(center, radius, thumb)
+                    }
                 }
             }
     }

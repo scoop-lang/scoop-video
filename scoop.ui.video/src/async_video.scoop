@@ -14,6 +14,7 @@ public class AsyncVideoDecoder public constructor(create: () -> VideoReader) : V
     private var stopped = false
     private var ready: VideoFrame? = None
     private var readyRevision = -1L
+    private var deliveredRevision = -1L
     private var appliedRevision = -1L
     private var total: Duration? = None
     private var ended = false
@@ -34,8 +35,9 @@ public class AsyncVideoDecoder public constructor(create: () -> VideoReader) : V
             val error = problem
             if (error != None) return@withLock VideoDecodeResult.Failed(error!!)
             val frame = ready
-            if (frame?.position != None && readyRevision == request.revision) {
+            if (frame?.position != None && readyRevision == request.revision && !holdingFrame()) {
                 ready = None
+                deliveredRevision = request.revision
                 return@withLock VideoDecodeResult.Frame(frame!!)
             }
             if (ended && appliedRevision == request.revision)
@@ -43,6 +45,16 @@ public class AsyncVideoDecoder public constructor(create: () -> VideoReader) : V
             else
                 VideoDecodeResult.Pending
         }
+
+    // UI redraws while paused must not consume the next frame of the same seek.
+    private fun holdingFrame(): Boolean = !request.playing && deliveredRevision == request.revision
+
+    private fun shouldWait(upcoming: VideoFrame?): Boolean {
+        if (ended || holdingFrame()) return true
+        if (!request.playing) return ready?.position != None
+        val time = upcoming?.position ?: return false
+        return time > request.position
+    }
 
     private fun run(create: () -> VideoReader) {
         var reader: VideoReader? = None
@@ -60,23 +72,7 @@ public class AsyncVideoDecoder public constructor(create: () -> VideoReader) : V
                 val next = lock
                     .withLock {
                         while (
-                            !stopped &&
-                                request.revision ==
-                                expectedRevision &&
-                                (
-                                    (!request.playing && ready?.position != None) ||
-                                        (
-                                            (ended || upcoming?.position != None) &&
-                                                (
-                                                    ended ||
-                                                        (
-                                                            request.playing &&
-                                                                upcoming!!.position >
-                                                                request.position
-                                                        )
-                                                )
-                                        )
-                                )
+                            !stopped && request.revision == expectedRevision && shouldWait(upcoming)
                         ) {
                             changed.await()
                         }
