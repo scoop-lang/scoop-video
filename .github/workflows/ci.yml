@@ -76,14 +76,28 @@ jobs:
           sudo apt-get install -y libavformat-dev libavcodec-dev libavutil-dev libswscale-dev libswresample-dev \
             libgtk-4-dev libadwaita-1-dev libdbusmenu-glib-dev libegl-dev libgles-dev libgl1-mesa-dri \
             libfontconfig-dev libfreetype-dev libx11-dev libxkbcommon-dev weston
+      - name: Fetch locked sources and native archives
+        run: |
+          fetch_locked() {
+            for delay in 0 5 15; do
+              sleep "$delay"
+              if "$DRIVER" pm fetch --locked "$@"; then return 0; fi
+            done
+            return 1
+          }
+          fetch_locked --workspace --purpose test
+          fetch_locked --example demo
+          if [[ "$RUNNER_OS" != macOS ]]; then
+            fetch_locked --example software --purpose test
+          fi
       - name: Check sources and build the release demo
         run: |
           "$DRIVER" fmt --check --workspace
           "$DRIVER" fmt --check --examples
-          "$DRIVER" check --workspace --tests --release --locked
+          "$DRIVER" check --workspace --tests --release --frozen
           flags=()
           if [[ -n "${FFMPEG_LIB:-}" ]]; then flags+=(--library-path "$FFMPEG_LIB"); fi
-          "$DRIVER" build --example demo --release --locked "${flags[@]}"
+          "$DRIVER" build --example demo --release --frozen "${flags[@]}"
       - if: runner.os == 'Linux'
         name: Run the component and software decoder suites on Weston
         env:
@@ -102,18 +116,18 @@ jobs:
             sleep 0.1
           done
           test -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY"
-          scoop test --workspace --release --locked
-          scoop test --example software --release --locked
+          scoop test --workspace --release --frozen
+          scoop test --example software --release --frozen
       - if: runner.os != 'Linux'
         name: Run tests that do not require a Metal or D3D12 device
         run: |
           flags=()
           if [[ -n "${FFMPEG_LIB:-}" ]]; then flags+=(--library-path "$FFMPEG_LIB"); fi
           for filter in DecoderTest SynchronizationTest VideoControllerTest VideoOverlayTest cpuControllerAdvancesWithoutAWindow; do
-            "$DRIVER" test --workspace --release --locked "${flags[@]}" --filter "$filter"
+            "$DRIVER" test --workspace --release --frozen "${flags[@]}" --filter "$filter"
           done
           if [[ "$RUNNER_OS" == Windows ]]; then
-            "$DRIVER" test --example software --release --locked "${flags[@]}" --filter SoftwareDecoderTest
+            "$DRIVER" test --example software --release --frozen "${flags[@]}" --filter SoftwareDecoderTest
           fi
 
   candidate:
