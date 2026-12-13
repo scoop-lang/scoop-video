@@ -19,29 +19,87 @@ kind = "library"
 [test-dependencies]
 "scoop:scoop.test" = "0.1.0"
 
+[[sources]]
+path = "src"
+
+[[sources]]
+path = "platform/darwin"
+when = { os = "darwin" }
+
+[[sources]]
+path = "platform/linux"
+when = { os = "linux", env = "gnu" }
+
 [native]
 objc_flags = ["-Wall", "-Wextra", "-Werror"]
+c_flags = ["-Wall", "-Wextra", "-Werror"]
 
 [[native.sources]]
-path = "native/player.m"
+path = "native/darwin/player.m"
+when = { os = "darwin" }
 [[native.sources]]
-path = "native/planes.m"
+path = "native/darwin/planes.m"
+when = { os = "darwin" }
 [[native.sources]]
-path = "native/audio.m"
+path = "native/darwin/audio.m"
+when = { os = "darwin" }
 [[native.libraries]]
 name = "AVFoundation"
 kind = "framework"
+when = { os = "darwin" }
 [[native.libraries]]
 name = "CoreMedia"
 kind = "framework"
+when = { os = "darwin" }
 [[native.libraries]]
 name = "CoreVideo"
 kind = "framework"
+when = { os = "darwin" }
+
+[[native.sources]]
+path = "native/linux/ffmpeg.c"
+when = { os = "linux", env = "gnu" }
+[[native.sources]]
+path = "native/linux/gles.c"
+when = { os = "linux", env = "gnu" }
+[[native.libraries]]
+name = "avformat"
+kind = "dynamic"
+when = { os = "linux", env = "gnu" }
+[[native.libraries]]
+name = "avcodec"
+kind = "dynamic"
+when = { os = "linux", env = "gnu" }
+[[native.libraries]]
+name = "avutil"
+kind = "dynamic"
+when = { os = "linux", env = "gnu" }
+[[native.libraries]]
+name = "swscale"
+kind = "dynamic"
+when = { os = "linux", env = "gnu" }
+[[native.libraries]]
+name = "swresample"
+kind = "dynamic"
+when = { os = "linux", env = "gnu" }
+[[native.libraries]]
+name = "EGL"
+kind = "dynamic"
+when = { os = "linux", env = "gnu" }
+[[native.libraries]]
+name = "GLESv2"
+kind = "dynamic"
+when = { os = "linux", env = "gnu" }
+[[native.libraries]]
+name = "m"
+when = { os = "linux", env = "gnu" }
+[[native.libraries]]
+name = "pthread"
+when = { os = "linux", env = "gnu" }
 
 [[examples]]
 path = "examples/demo"
-when = { os = "darwin" }
-
+when = { os = ["darwin", "linux"] }
 
 [[examples]]
 path = "examples/ui"
@@ -49,4 +107,4 @@ when = { os = "darwin" }
 
 [[examples]]
 path = "examples/software"
-when = { os = "darwin" }
+when = { os = ["darwin", "linux"] }

@@ -1,6 +1,8 @@
 package scoop.ui.video
 
 import scoop.audio.*
+import scoop.platform.time.MonotonicInstant
+import scoop.platform.time.MonotonicTimeSource
 import scoop.time.Duration
 
 /** Owns device output independently of the selected audio and video decoders. */
@@ -26,6 +28,11 @@ internal class VideoAudio(
     private var missing = false
     private var waiting = false
     private var advancing = false
+    // The mixer reports consumption once per device period, which can exceed a
+    // video frame (1024 frames under PipeWire). Interpolate within the last step.
+    private var step = 0L
+    private var steppedAt = MonotonicTimeSource.now()
+    private var reported = 0L
 
     val position: Duration?
         get() {
@@ -34,8 +41,30 @@ internal class VideoAudio(
                 case Some(_) -> {}
             }
             if (eof && consumed == submitted && model.duration == None) return None
-            return Some(frameTime(origin + consumed))
+            return Some(frameTime(origin + smoothed(MonotonicTimeSource.now())))
         }
+
+    private fun smoothed(now: MonotonicInstant): Long {
+        val ahead = if (advancing) minimum(audioFrame(now - steppedAt), step) else 0L
+        val estimate = minimum(consumed + ahead, submitted)
+        if (estimate > reported) reported = estimate
+        return reported
+    }
+
+    private fun observe(value: Long) {
+        if (value == consumed) return
+        step = if (value > consumed) value - consumed else 0L
+        consumed = value
+        steppedAt = MonotonicTimeSource.now()
+        if (reported < consumed) reported = consumed
+    }
+
+    private fun restartClock() {
+        consumed = 0L
+        step = 0L
+        reported = 0L
+        steppedAt = MonotonicTimeSource.now()
+    }
     val pending: Boolean get() = !model.muted && !missing && waiting
     val ended: Boolean
         get() = missing || (eof && consumed == submitted)
@@ -74,7 +103,7 @@ internal class VideoAudio(
             case None -> {
                 origin = audioFrame(model.position)
                 submitted = 0L
-                consumed = 0L
+                restartClock()
                 pendingCount = 0L
                 pendingOffset = 0L
                 previousEnd = None
@@ -139,7 +168,7 @@ internal class VideoAudio(
             if (written == 0L) break
             submitted += written
         }
-        consumed = pcm.consumedFrames
+        observe(pcm.consumedFrames)
         waiting = consumed == submitted && !eof
     }
 
@@ -153,7 +182,7 @@ internal class VideoAudio(
         val device = output ?: return
         origin = target
         submitted = 0L
-        consumed = 0L
+        restartClock()
         stream = Some(device.openStream(4800))
         advancing = true
     }
@@ -163,6 +192,9 @@ internal class VideoAudio(
         if (advancing == value) return
         if (value) pcm.resume() else pcm.pause()
         advancing = value
+        // Resume interpolating from the held position, not across the pause.
+        step = 0L
+        steppedAt = MonotonicTimeSource.now()
     }
 
     fun pause() {

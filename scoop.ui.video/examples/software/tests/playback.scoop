@@ -3,6 +3,7 @@ package scoop.examples.video.software
 import scoop.compiler.includeBytes
 import scoop.graphics.*
 import scoop.platform.fs.Path
+import scoop.platform.system.*
 import scoop.platform.time.MonotonicTimeSource
 import scoop.test.*
 import scoop.time.Duration
@@ -58,7 +59,11 @@ private class SoftwarePlaybackTest {
                             .createWindow(
                                 windowAttributes {
                                     title = "FFmpeg CPU playback test"
-                                    level = WindowLevel.AlwaysOnTop
+                                    // Wayland compositors do not let clients order windows.
+                                    level = if (operatingSystem == OperatingSystem.Linux)
+                                        WindowLevel.Normal
+                                    else
+                                        WindowLevel.AlwaysOnTop
                                 }
                             )
                         host.attach(window, { scope -> SoftwarePlaybackView(trial, scope) })

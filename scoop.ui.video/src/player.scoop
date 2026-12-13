@@ -155,7 +155,7 @@ public class VideoController public constructor(
         try {
             val next = videoDecoder(context)
             decoder = Some(next)
-            if (next is SystemVideoDecoder) native = next.native
+            native = systemNative(next)
             sound = Some(VideoAudio(this, audioDecoder))
         } catch (error: Throwable) {
             fail(error)

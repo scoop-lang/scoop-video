@@ -1,8 +1,8 @@
 # Scoop Video
 
-**scoop.ui.video** 是 macOS 的 Scoop UI 视频组件。视频解码、音频解码、同步策略和浮层均有公开接口。默认通过 AVFoundation 取得 NV12 IOSurface 和音轨 PCM，通过 Canvas / Metal 显示画面，通过 scoop.audio 输出音频；也可接入自己的硬件后端或 CPU 软件解码器。
+**scoop.ui.video** 是 macOS 和 Linux 的 Scoop UI 视频组件。视频解码、音频解码、同步策略和浮层均有公开接口。macOS 默认通过 AVFoundation 取得 NV12 IOSurface 和音轨 PCM，通过 Canvas / Metal 显示画面；Linux 默认通过 FFmpeg 解码，VA-API 画面以 dma-buf 纹理在 Canvas / GLES 上显示。两个平台都通过 scoop.audio 输出音频，也可接入自己的硬件后端或 CPU 软件解码器。
 
-系统视频后端面向本地、逐行、8-bit SDR、视频范围 BT.709。软件示例用 FFmpeg 在 CPU 解码，libswscale / libswresample 提供 RGBA8 和 48 kHz 双声道 float32。测试覆盖 H.264、AAC 和 44.1 kHz 单声道 WAV。字幕解析、弹幕布局和多音轨选择由消费方实现。
+系统视频后端的 GPU 路径面向本地、逐行、8-bit SDR、视频范围 BT.709；Linux 上其余画面由 libswscale 转成 RGBA 显示。软件示例用 FFmpeg 在 CPU 解码，libswscale / libswresample 提供 RGBA8 和 48 kHz 双声道 float32。测试覆盖 H.264、AAC 和 44.1 kHz 单声道 WAV。字幕解析、弹幕布局和多音轨选择由消费方实现。
 
 ## 运行与依赖
 
@@ -15,14 +15,34 @@ scoop run --example demo --release -- scoop.ui.video/tests/data/video-audio.mp4
 
 Demo 支持选文件、静音、暂停、继续、片尾重播及错误提示。[Demo 源码](scoop.ui.video/examples/demo/src/main.scoop)
 
-根清单使用相邻 scoop-base-cones 中的音频源码，包含 PCM 流暂停 / 恢复。消费方声明：
+### Linux
+
+Linux 后端需要 FFmpeg、EGL / GLES 开发包。VA-API 驱动可选：没有驱动时自动使用 CPU 解码。在 Ubuntu 上：
+
+~~~sh
+sudo apt install libavformat-dev libavcodec-dev libswscale-dev libswresample-dev libegl-dev libgles-dev
+~~~
+
+在 Wayland 会话中运行，命令与 macOS 相同：
+
+~~~sh
+WAYLAND_DISPLAY=wayland-0 scoop run --example demo --release -- scoop.ui.video/tests/data/video-audio.mp4
+~~~
+
+播放器按 EGL 设备的 render node 打开 VA-API，在呈现画面的 GPU 上解码。能由 NV12 着色器显示的画面直接从 dma-buf 纹理采样；其余画面在 CPU 上转换，包括 10-bit、4:4:4、全范围、隔行或其他矩阵，以及驱动不支持的编码。GNOME 锁屏或窗口不可见时合成器不会发送帧回调，窗口测试需要可见的会话，也可使用 headless weston：
+
+~~~sh
+weston --backend=headless --renderer=gl --socket=wayland-test --idle-time=0 --refresh-rate=120000 &
+WAYLAND_DISPLAY=wayland-test scoop test --workspace --release
+~~~
+
+`--idle-time=0` 防止 weston 空闲后停发帧回调。默认刷新率约 40 Hz，用于 60 fps 素材时需要提高。
+
+PCM 流暂停 / 恢复由 registry 上的 scoop.audio 0.1.1 提供。消费方声明：
 
 ~~~toml
 [dependencies]
 "scoop:scoop.ui.video" = { path = "../scoop-video/scoop.ui.video", version = "0.1.0" }
-
-[overrides]
-"scoop:scoop.audio" = { path = "../scoop-base-cones/src/scoop.audio" }
 ~~~
 
 本地尚未更新安装工具链时，可直接使用本轮构建的开发命令。从工作区根设置：
@@ -121,9 +141,9 @@ public fun decoratedPlayer(player: VideoController, subtitles: View): View =
 | 成员 | 用途 |
 | --- | --- |
 | scoop.ui.video | 组件、解码接口、系统后端、同步和浮层 |
-| examples/demo | 系统解码、文件选择和控件 |
-| examples/ui | 4K60 采集、CSV 和单帧 Metal capture |
-| examples/software | FFmpeg CPU 音视频解码与可选同步策略 |
+| examples/demo | 系统解码、文件选择和控件（macOS、Linux） |
+| examples/ui | 4K60 采集、CSV 和单帧 Metal capture（macOS） |
+| examples/software | FFmpeg CPU 音视频解码与可选同步策略（macOS、Linux） |
 
 ~~~sh
 scoop build --workspace --release
@@ -131,7 +151,7 @@ scoop test --workspace --release
 scoop test --workspace --release --ignored
 ~~~
 
-软件示例需要 FFmpeg 开发 SDK 和匹配其最低部署版本。本机 SDK 的部分间接依赖要求 macOS 27.2，完整构建和软件测试使用：
+软件示例需要 FFmpeg 开发 SDK。Linux 使用系统开发包，命令不需要额外参数。macOS 还需要匹配 SDK 的最低部署版本；本机 SDK 的部分间接依赖要求 macOS 27.2，完整构建和软件测试使用：
 
 ~~~sh
 scoop build --examples --release \

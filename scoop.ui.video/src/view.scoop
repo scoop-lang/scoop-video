@@ -170,8 +170,12 @@ internal class VideoView(private val props: Props<VideoInput>, scope: ComponentS
                         reportedError = true
                         deliver(drawn) { options -> options.onError(error!!) }
                     }
-                    if (drawn.needsTick)
-                        timer.schedule(MonotonicTimeSource.now() + Duration.milliseconds(16L))
+                    if (drawn.needsTick) {
+                        if (compositorPacesTicks)
+                            scope.requestFrame()
+                        else
+                            timer.schedule(MonotonicTimeSource.now() + Duration.milliseconds(16L))
+                    }
                 }
             }
     }

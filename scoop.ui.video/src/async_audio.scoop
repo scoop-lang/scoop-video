@@ -51,7 +51,7 @@ public class AsyncAudioDecoder public constructor(create: () -> AudioReader) : A
             val count = minimum(block.samples.size / 2L - offset, samples.size / 2L)
             for (i in 0L..<count * 2L)
                 samples[i] = block.samples[offset * 2L + i]
-            val time = block.position + frameTime(offset)
+            val time = frameTime(audioFrame(block.position) + offset)
             offset += count
             if (offset == block.samples.size / 2L) {
                 pending = None

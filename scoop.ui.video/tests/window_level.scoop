@@ -1,0 +1,10 @@
+package scoop.ui.video
+
+import scoop.platform.system.*
+import scoop.window.WindowLevel
+
+// Wayland compositors do not let clients request window ordering.
+internal val testWindowLevel: WindowLevel = if (operatingSystem == OperatingSystem.Linux)
+    WindowLevel.Normal
+else
+    WindowLevel.AlwaysOnTop

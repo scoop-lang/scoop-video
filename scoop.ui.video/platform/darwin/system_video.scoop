@@ -104,12 +104,7 @@ private class ShaderVideoFrame(
 ) : VideoFrame {
     private val paint = Paint(Color.White, antiAlias = false)
     public override fun draw(canvas: Canvas, destination: Rect) {
-        canvas
-            .withState { child ->
-                child.translate(destination.x, destination.y)
-                child.scale(destination.width / size.width, destination.height / size.height)
-                child.drawRect(Rect(0.0, 0.0, size.width, size.height), paint, Some(shader))
-            }
+        drawNv12(canvas, destination, size, shader, paint)
     }
     public override fun close() {
         shader.close()
@@ -124,3 +119,11 @@ private fun systemVideoEnded(player: Ptr<Unit>): Int
 
 @Extern(name = "sv_duration_frames")
 private fun systemDuration(player: Ptr<Unit>): Long
+
+internal fun systemNative(decoder: VideoDecoder): Ptr<Unit>? = if (decoder is SystemVideoDecoder)
+    decoder.native
+else
+    None
+
+// AVPlayer's output wakes the view for each new frame; a delayed tick covers the rest.
+internal val compositorPacesTicks = false

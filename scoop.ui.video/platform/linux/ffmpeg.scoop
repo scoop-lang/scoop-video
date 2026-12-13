@@ -1,0 +1,209 @@
+package scoop.ui.video
+
+import scoop.graphics.Size
+import scoop.platform.fs.Path
+import scoop.platform.fs.withNativePath
+import scoop.time.Duration
+
+/**
+ * FFmpeg video decode. With a presenter, VA-API pictures on its GPU stay in video
+ * memory; other pictures are converted to sRGB-tagged RGBA8 by libswscale.
+ */
+internal class FfmpegVideoReader(source: Path, private val presenter: GlesPresenter?) :
+    VideoReader {
+    private val input = FfmpegInput(source, false, presenter?.renderNode)
+    init {
+        input.check()
+    }
+    public override val duration: Duration? get() = input.duration
+    public override fun seek(position: Duration) {
+        input.seek(position)
+    }
+    public override fun read(): VideoDecodeResult {
+        @Unsafe {
+            val frame = readVideo(input.pointer())
+            if (frame.status == 0) return VideoDecodeResult.Ended
+            if (frame.status < 0) return VideoDecodeResult.Failed(input.error)
+            val position = Duration.nanoseconds(frame.time)
+            if (frame.status == 2) {
+                val size = Size(frame.width.toDouble(), frame.height.toDouble())
+                val hardware = frame.hardware!!
+                try {
+                    return VideoDecodeResult
+                        .Frame(HardwareVideoFrame(hardware, presenter!!, size, position))
+                } catch (error: Throwable) {
+                    releaseHardware(hardware)
+                    throw error
+                }
+            }
+            val pixels = MutableArray<Byte>(frame.width.toLong() * frame.height.toLong() * 4L) {
+                _
+                ->
+                0
+            }
+            pixels
+                .withDataPointer { data, count ->
+                    @Unsafe {
+                        copyPixels(input.pointer(), data, count)
+                    }
+                }
+            return VideoDecodeResult
+                .Frame(
+                    RgbaVideoFrame(frame.width, frame.height, pixels.toArray(), position)
+                )
+        }
+    }
+    public override fun close() {
+        input.close()
+    }
+}
+
+/** FFmpeg audio decode, resampled to 48 kHz stereo float32 by libswresample. */
+internal class FfmpegAudioReader(source: Path) : AudioReader {
+    private val input = FfmpegInput(source, true, None)
+    public override val availability: AudioAvailability
+        get() = when (input.status) {
+            case 0 -> AudioAvailability.Present
+            case 1 -> AudioAvailability.Missing
+            else -> AudioAvailability.Failed(input.error)
+        }
+    public override val duration: Duration? get() = input.duration
+    public override fun seek(position: Duration) {
+        if (input.status == 0) input.seek(position)
+    }
+    public override fun read(): AudioReadResult {
+        if (input.status == 1) return AudioReadResult.Missing
+        if (input.status < 0) return AudioReadResult.Failed(input.error)
+        @Unsafe {
+            val block = readAudio(input.pointer())
+            if (block.status == 0) return AudioReadResult.Ended
+            if (block.status < 0) return AudioReadResult.Failed(input.error)
+            val samples = MutableArray<Float>(block.count.toLong() * 2L) { _ -> 0.0f }
+            samples
+                .withDataPointer { data, count ->
+                    @Unsafe {
+                        copySamples(input.pointer(), data, count)
+                    }
+                }
+            return AudioReadResult
+                .Block(AudioPcmBlock(frameTime(block.frame), samples.toArray()))
+        }
+    }
+    public override fun close() {
+        input.close()
+    }
+}
+
+private class FfmpegInput(source: Path, audio: Boolean, renderNode: String?) : Closeable {
+    private var handle: Ptr<Unit>? = None
+    init {
+        @Unsafe {
+            handle = source
+                .withNativePath { path ->
+                    @Unsafe {
+                        return@withNativePath when (renderNode) {
+                            case Some(val node) ->
+                                node
+                                    .withCString { device ->
+                                        @Unsafe {
+                                            return@withCString openInput(path, audio, Some(device))
+                                        }
+                                    }
+                            case None -> openInput(path, audio, None)
+                        }
+                    }
+                }
+        }
+        if (handle == None)
+            throw IllegalStateException(Some("Could not allocate the FFmpeg decoder"))
+    }
+    val status: Int
+        get() {
+            @Unsafe {
+                return inputStatus(pointer())
+            }
+        }
+    val error: String
+        get() {
+            @Unsafe {
+                return String.fromCString(inputError(pointer()))
+            }
+        }
+    val duration: Duration?
+        get() {
+            @Unsafe {
+                val seconds = inputDuration(pointer())
+                return if (seconds < 0.0) None else Some(secondsTime(seconds))
+            }
+        }
+    fun pointer(): Ptr<Unit> = handle ?:
+        throw IllegalStateException(Some("FFmpeg decoder is closed"))
+    fun check() {
+        if (status != 0) {
+            val message = if (status == 1) "No video track" else error
+            close()
+            throw IllegalStateException(Some(message))
+        }
+    }
+    fun seek(position: Duration) {
+        @Unsafe {
+            if (seekInput(pointer(), position.inWholeNanoseconds) < 0)
+                throw IllegalStateException(Some(error))
+        }
+    }
+    public override fun close() {
+        val current = handle ?: return
+        handle = None
+        @Unsafe {
+            closeInput(current)
+        }
+    }
+}
+
+@CLayout
+private struct FfmpegVideo(
+    val status: Int,
+    val width: Int,
+    val height: Int,
+    val time: Long,
+    val pixels: Ptr<Byte>?,
+    val hardware: Ptr<Unit>?
+)
+
+@CLayout
+private struct FfmpegAudio(
+    val status: Int,
+    val count: Int,
+    val frame: Long,
+    val samples: Ptr<Float>?
+)
+
+@Extern(name = "sv_ffmpeg_open")
+private fun openInput(path: Ptr<Byte>, audio: Boolean, renderNode: Ptr<Int8>?): Ptr<Unit>?
+
+@Extern(name = "sv_ffmpeg_status")
+private fun inputStatus(input: Ptr<Unit>): Int
+
+@Extern(name = "sv_ffmpeg_error")
+private fun inputError(input: Ptr<Unit>): Ptr<Byte>
+
+@Extern(name = "sv_ffmpeg_duration")
+private fun inputDuration(input: Ptr<Unit>): Double
+
+@Extern(name = "sv_ffmpeg_seek")
+private fun seekInput(input: Ptr<Unit>, time: Long): Int
+
+@Extern(name = "sv_ffmpeg_video")
+private fun readVideo(input: Ptr<Unit>): FfmpegVideo
+
+@Extern(name = "sv_ffmpeg_audio")
+private fun readAudio(input: Ptr<Unit>): FfmpegAudio
+
+@Extern(name = "sv_ffmpeg_copy_pixels")
+private fun copyPixels(input: Ptr<Unit>, target: Ptr<Byte>, count: Long)
+
+@Extern(name = "sv_ffmpeg_copy_samples")
+private fun copySamples(input: Ptr<Unit>, target: Ptr<Float>, count: Long)
+
+@Extern(name = "sv_ffmpeg_close")
+private fun closeInput(input: Ptr<Unit>)
