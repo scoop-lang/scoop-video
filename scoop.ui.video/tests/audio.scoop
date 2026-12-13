@@ -108,8 +108,9 @@ private class AudioDecoderTest {
 }
 
 private fun ready(reader: AudioDecoder): Int {
+    // The first AVFoundation track load on a cold macOS runner can take several seconds.
     val began = MonotonicTimeSource.markNow()
-    while (decoderStatus(reader) == 0 && began.elapsedNow() < Duration.seconds(3L))
+    while (decoderStatus(reader) == 0 && began.elapsedNow() < Duration.seconds(15L))
         sleep(Duration.milliseconds(1L))
     assertTrue(decoderStatus(reader) != 0, Some("Timed out loading audio tracks"))
     return decoderStatus(reader)

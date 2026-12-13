@@ -1,0 +1,162 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_call:
+    inputs:
+      tag:
+        description: Release tag to match against the packaged Cone
+        required: true
+        type: string
+      skip-tests:
+        description: Only build the candidate for a dry run or a commit with successful main CI
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  sources:
+    if: ${{ !inputs.skip-tests }}
+    name: ${{ matrix.target }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-26.04
+            target: x86_64-unknown-linux-gnu
+            driver: scoop
+          - runner: xcode-27
+            target: aarch64-apple-darwin
+            driver: scoop
+          - runner: windows-2025
+            target: x86_64-pc-windows-msvc-ucrt
+            driver: sco
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    env:
+      DRIVER: ${{ matrix.driver }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: scoop-lang/scoop-base-cones/.github/actions/install-scoop@b70b8ed640a0ad56187de071c5d17446a9e5c2192b260565e8c1fa0a2daf294f
+        with:
+          version: '0.1.0-alpha.3'
+      - if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - if: runner.os == 'Windows'
+        name: Install FFmpeg DLLs and import libraries matching the bundled headers
+        shell: pwsh
+        working-directory: ${{ runner.temp }}
+        run: |
+          $build = 'ffmpeg-9.0.2-full_build-shared'
+          Invoke-WebRequest "https://github.com/GyanD/codexffmpeg/releases/download/9.0.2/$build.zip" -OutFile ffmpeg.zip
+          if ((Get-FileHash ffmpeg.zip).Hash -ne '8d31e162f1616e37aab3fa2db991b97e1b8dbeb1c8465fd81a81be16ff91b328') {
+            throw 'FFmpeg archive checksum mismatch'
+          }
+          Expand-Archive ffmpeg.zip -DestinationPath .
+          # Keep the duplicate .lib files out of the linker's search path.
+          New-Item -ItemType Directory ffmpeg-lib
+          Copy-Item "$build/lib/*.dll.a" ffmpeg-lib
+          "$PWD\$build\bin" >> $env:GITHUB_PATH
+          "FFMPEG_LIB=$PWD\ffmpeg-lib" >> $env:GITHUB_ENV
+      - if: runner.os == 'Linux'
+        name: Install FFmpeg, GTK and headless Wayland
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libavformat-dev libavcodec-dev libavutil-dev libswscale-dev libswresample-dev \
+            libgtk-4-dev libadwaita-1-dev libdbusmenu-glib-dev libegl-dev libgles-dev libgl1-mesa-dri \
+            libfontconfig-dev libfreetype-dev libx11-dev libxkbcommon-dev weston
+      - name: Fetch locked sources and native archives
+        run: |
+          fetch_locked() {
+            for delay in 0 5 15; do
+              sleep "$delay"
+              if "$DRIVER" pm fetch --locked "$@"; then return 0; fi
+            done
+            return 1
+          }
+          fetch_locked --workspace --purpose test
+          fetch_locked --example demo
+          if [[ "$RUNNER_OS" != macOS ]]; then
+            fetch_locked --example software --purpose test
+          fi
+      - name: Check sources and build the release demo
+        run: |
+          "$DRIVER" fmt --check --workspace
+          "$DRIVER" fmt --check --examples
+          "$DRIVER" check --workspace --tests --release --frozen
+          flags=()
+          if [[ -n "${FFMPEG_LIB:-}" ]]; then flags+=(--library-path "$FFMPEG_LIB"); fi
+          "$DRIVER" build --example demo --release --frozen "${flags[@]}"
+      - if: runner.os == 'Linux'
+        name: Run the component and software decoder suites on Weston
+        env:
+          WAYLAND_DISPLAY: wayland-test
+          GDK_BACKEND: wayland
+          LIBGL_ALWAYS_SOFTWARE: '1'
+        run: |
+          XDG_RUNTIME_DIR=$(mktemp -d)
+          export XDG_RUNTIME_DIR
+          weston --backend=headless --renderer=gl --socket="$WAYLAND_DISPLAY" --idle-time=0 --refresh-rate=120000 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          for _ in {1..100}; do
+            if [[ -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" ]]; then break; fi
+            kill -0 "$pid"
+            sleep 0.1
+          done
+          test -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY"
+          scoop test --workspace --release --frozen
+          scoop test --example software --release --frozen
+      - if: runner.os != 'Linux'
+        name: Run tests that do not require a Metal or D3D12 device
+        run: |
+          flags=()
+          if [[ -n "${FFMPEG_LIB:-}" ]]; then flags+=(--library-path "$FFMPEG_LIB"); fi
+          for filter in DecoderTest SynchronizationTest VideoControllerTest VideoOverlayTest cpuControllerAdvancesWithoutAWindow; do
+            "$DRIVER" test --workspace --release --frozen "${flags[@]}" --filter "$filter"
+          done
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            "$DRIVER" test --example software --release --frozen "${flags[@]}" --filter SoftwareDecoderTest
+          fi
+
+  candidate:
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-registry
+      - name: Package the Cone and check its release tag
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          scoop-pm package --workspace --offline --target-dir "$RUNNER_TEMP/packages"
+          scoop-pm registry init --root candidate
+          scoop-pm registry add --root candidate "$RUNNER_TEMP"/packages/package/scoop/scoop.ui.video/*.tar.zst
+          expected=$(jq -r '"\(.group)/\(.name)/v\(.versions[0].version)"' candidate/packages/scoop/scoop.ui.video.json)
+          echo "Packaged $expected"
+          if [[ -n "$TAG" && "$TAG" != "$expected" ]]; then
+            echo "::error::Expected release tag $expected"
+            exit 1
+          fi
+      - name: Test publication, retries and conflicts in a local S3 bucket
+        run: |
+          python -m pip install 'moto[s3]>=5.1,<6'
+          python tools/scripts/registry/test_publication.py compiler/tooling/registry candidate
+      - uses: actions/upload-artifact@v7
+        with:
+          name: registry-candidate
+          path: candidate/
+          if-no-files-found: error
+          compression-level: 0

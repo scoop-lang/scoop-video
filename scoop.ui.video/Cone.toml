@@ -5,11 +5,19 @@ group = { workspace = true }
 name = "scoop.ui.video"
 version = { workspace = true }
 kind = "library"
+supported-targets = [
+    "aarch64-apple-darwin",
+    "x86_64-apple-darwin",
+    "x86_64-pc-windows-msvc-ucrt",
+    "x86_64-unknown-linux-gnu",
+    "x86_64-w64-windows-llvm-mingw-msvcrt",
+    "x86_64-w64-windows-llvm-mingw-ucrt",
+]
 
 [dependencies]
 "scoop:scoop.core" = "0.1.0"
 "scoop:scoop.std" = "0.1.0"
-"scoop:scoop.audio" = "0.1.0"
+"scoop:scoop.audio" = "0.1.1"
 "scoop:scoop.platform" = "0.1.0"
 "scoop:scoop.graphics" = "0.1.0"
 "scoop:scoop.surface" = "0.1.0"
@@ -44,7 +52,9 @@ when = { os = "windows" }
 [native]
 objc_flags = ["-Wall", "-Wextra", "-Werror"]
 c_flags = ["-Wmost", "-Wextra", "-Werror"]
-cxx = { when = { os = "windows" } }
+# Scoop PM 0.1.0-alpha.3 cannot reparse a packaged conditional native.cxx.
+# Only the Windows source below uses C++. scoop.surface already requires it.
+cxx = true
 cxx_flags = ["-Wmost", "-Wextra", "-Werror"]
 # Linux uses the distribution's FFmpeg headers; Windows uses the bundled ones.
 include = [{ path = "third_party/ffmpeg/include", when = { os = "windows" } }]
