@@ -4,6 +4,7 @@ import scoop.graphics.*
 import scoop.test.*
 import scoop.window.*
 import scoop.window.native.*
+import scoop.window.platform.windows.*
 
 @Test(useProcess = true)
 private class WindowsTitlebarTest {
@@ -32,6 +33,14 @@ private class WindowsFrameProbe : ApplicationHandler {
                     )
                 val frame = window.frameMetrics!!
                 assertEquals(WindowFrame.Client, frame.frame)
+                val corners = window.windowsFrameCapabilities().cornerPreference
+                window.setPlayerFrameEffects(true)
+                if (corners) assertEquals(2, cornerPreference(window)) // DWMWCP_ROUND
+                window.setPlayerFrameEffects(false)
+                if (corners) assertEquals(1, cornerPreference(window)) // DWMWCP_DONOTROUND
+                window.setPlayerFrameEffects(true)
+                if (corners) assertEquals(2, cornerPreference(window))
+                assertEquals(frame.contentLayout, window.frameMetrics!!.contentLayout)
                 val size = frame.metrics.logicalSize
                 val layout = WindowsTitleLayout(Size(size.width, size.height), false)
                 val close = layout.button(WindowSystemButton.Close)
@@ -65,6 +74,15 @@ private class WindowsFrameProbe : ApplicationHandler {
         assertEquals(RequestStatus.Applied, window.setHitRegions(regions.toArray()))
     }
 
+    private fun cornerPreference(window: Window): Int = withWindow(window) { hwnd ->
+        val value = 0
+        @Unsafe {
+            // DWMWA_WINDOW_CORNER_PREFERENCE
+            assertEquals(0, getWindowAttribute(hwnd, 33, addressOf(value), 4))
+        }
+        value
+    }
+
     // With a client frame the outer origin is the client origin in screen pixels.
     // Query WM_NCHITTEST on this test window only, without moving the real mouse.
     private fun hit(window: Window, rect: Rect): Long {
@@ -73,14 +91,21 @@ private class WindowsFrameProbe : ApplicationHandler {
         val x = (origin.x + (rect.x + rect.width / 2.0) * scale).toLong()
         val y = (origin.y + (rect.y + rect.height / 2.0) * scale).toLong()
         val position = y.and(65535L) * 65536L + x.and(65535L)
+        return withWindow(window) { hwnd ->
+            @Unsafe {
+                return@withWindow sendMessage(hwnd, 0x84, 0L, position)
+            }
+        }
+    }
+
+    private fun <T> withWindow(window: Window, query: (Ptr<Unit>) -> T): T {
         @Unsafe {
             return window
                 .acquireNativeWindow()
                 .use { lease ->
                     @Unsafe {
                         when (lease.handle) {
-                            case Win32(val hwnd, _) ->
-                                return@use sendMessage(hwnd, 0x84, 0L, position)
+                            case Win32(val hwnd, _) -> return@use query(hwnd)
                         }
                     }
                 }
@@ -90,3 +115,6 @@ private class WindowsFrameProbe : ApplicationHandler {
 
 @Extern(name = "SendMessageW")
 private fun sendMessage(window: Ptr<Unit>, message: Int, wParam: Long, lParam: Long): Long
+
+@Extern(name = "DwmGetWindowAttribute")
+private fun getWindowAttribute(window: Ptr<Unit>, attribute: Int, value: Ptr<Int>, size: Int): Int

@@ -30,8 +30,16 @@ path = "platform/darwin"
 when = { os = "darwin" }
 
 [[sources]]
-path = "platform/desktop"
-when = { os = ["linux", "windows"] }
+path = "platform/linux"
+when = { os = "linux" }
+
+[[sources]]
+path = "platform/windows"
+when = { os = "windows" }
+
+[[native.libraries]]
+name = "dwmapi"
+when = { os = "windows" }
 
 [[native.sources]]
 path = "native/darwin/titlebar.m"

@@ -1,0 +1,9 @@
+package scoop.examples.video
+
+import scoop.window.*
+
+internal fun WindowAttributesBuilder.configureTitlebar() {}
+
+internal fun Window.setPlayerFrameEffects(windowed: Boolean) {}
+
+internal fun Window.setPlayerTitleHidden(hidden: Boolean) {}

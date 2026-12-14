@@ -95,7 +95,15 @@ internal class WindowsTitlebar(scope: ComponentScope) {
     }
     private var hover: WindowSystemButton? = None
     private var down: WindowSystemButton? = None
+    private var windowed: Boolean? = None
     val active: Boolean get() = hover != None || down != None
+
+    fun updateFrame(window: Window) {
+        val normal = !window.isFullscreen && window.isMaximized != Some(true)
+        if (windowed == Some(normal)) return
+        window.setPlayerFrameEffects(normal)
+        windowed = Some(normal)
+    }
 
     fun change(role: WindowSystemButton, over: Boolean, pressed: Boolean) {
         if (over) hover = Some(role) else if (hover == Some(role)) hover = None

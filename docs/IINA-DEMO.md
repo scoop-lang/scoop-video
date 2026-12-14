@@ -35,6 +35,8 @@
 
 Scoop Window 的 Windows 后端在 `System(Extended)` 模式下会优先保留系统标题栏按钮的命中区域。为保证按钮隐藏时点击原位置不会关闭窗口，demo 使用 `WindowFrame.Client`。视频从窗口原点绘制，左侧叠加文件名，右侧绘制最小化、最大化或还原、关闭按钮。系统窗口名称仍由 `setTitle` 设置。
 
+[Windows 适配](../scoop.ui.video/examples/demo/platform/windows/titlebar.scoop) 在普通窗口四边通过 [DwmExtendFrameIntoClientArea](https://learn.microsoft.com/en-us/windows/win32/api/dwmapi/nf-dwmapi-dwmextendframeintoclientarea) 各扩展一个物理像素，让 DWM 绘制原生投影。Windows 11 上通过 `WindowsCornerPreference.Round` 请求[系统圆角](https://learn.microsoft.com/en-us/windows/apps/desktop/modernize/ui/apply-rounded-corners)。最大化和全屏时清零扩展边距并请求直角，还原后重新应用。视频布局、标题栏命中区域和控件显隐都独立于这些效果。系统不支持时保留普通客户区，贴靠时的圆角由 Windows 决定。
+
 [标题栏实现](../scoop.ui.video/examples/demo/src/windows.scoop) 使用逻辑坐标。绘制和窗口区域共用一份布局。Scoop 将 `WindowHitRole` 映射到 Win32 的 [WM_NCHITTEST](https://learn.microsoft.com/en-us/windows/win32/inputdev/wm-nchittest) 返回值，窗口拖动、按钮捕获和缩放沿用系统行为。悬停或按下按钮时保持显示。播放控件淡出后，标题和三个按钮的区域恢复为普通客户区。窗口四边和四角保留缩放区域，最大化时移除，进入全屏后移除全部标题栏区域。
 
 ## 实现边界
@@ -58,6 +60,7 @@ Windows 原生窗口测试可通过 SSH 运行。实测 Windows 11 的 SSH 会�
 | 播放、悬停、静置、暂停、结束 | 只显示一套控件，隐藏后不拦截画面，暂停与片尾可直接继续 |
 | macOS 窗口标题栏 | 播放时静置 3 秒仅剩视频，移回顶部或按播放快捷键时恢复标题和三个原生按钮。显隐期间画面尺寸不变，贴顶面板不遮挡标题。进入和退出全屏后仍可重复 |
 | Windows 窗口标题栏 | 视频铺到上边缘。标题可拖动，按钮可操作，隐藏时原按钮区域不触发窗口操作，最大化和全屏时边缘不拦截点击 |
+| Windows 11 窗口外观 | 在浅色背景上检查普通窗口的圆角和投影。最大化、全屏时四角铺满，分别还原后圆角和投影恢复。控制条隐藏时窗口外观不变 |
 | 拖动悬浮面板 | 可从手柄和空白处横向、纵向、斜向拖动，边界处始终可见。拖动进度和音量不改变面板位置。打开播放列表会让位，关闭后返回原位 |
 | 点击、快速拖动、停留、取消、拖到两端 | 目标时间有界，停留预览不会重复触发，释放或取消保留播放意图 |
 | 多文件、追加、移除、片尾、循环 | 标题和选中项与实际播放一致，音量与静音跨文件保留，移除末项回到欢迎页 |

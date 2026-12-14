@@ -9,6 +9,8 @@ internal fun WindowAttributesBuilder.configureTitlebar() {
     macOSTitlebar { transparent = true }
 }
 
+internal fun Window.setPlayerFrameEffects(windowed: Boolean) {}
+
 // WindowButtons changes availability, so only borrow AppKit to change visibility.
 internal fun Window.setPlayerTitleHidden(hidden: Boolean) {
     @Unsafe

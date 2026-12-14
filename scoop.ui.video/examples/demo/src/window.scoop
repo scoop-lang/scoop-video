@@ -76,6 +76,7 @@ internal class PlayerWindow(private val demo: Demo, scope: ComponentScope) : Ele
         scope
             .observeFrameMetrics { metrics ->
                 titleInset = titleHeight(metrics)
+                winTitle?.updateFrame(window)
                 scope.requestFrame()
             }
         scope
