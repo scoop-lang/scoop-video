@@ -4,6 +4,10 @@
 
 系统视频后端的 GPU 路径面向本地、逐行、8-bit SDR、视频范围 BT.709；Linux 上其余画面由 libswscale 转成 RGBA 显示。软件示例用 FFmpeg 在 CPU 解码，libswscale / libswresample 提供 RGBA8 和 48 kHz 双声道 float32。测试覆盖 H.264、AAC 和 44.1 kHz 单声道 WAV。字幕解析、弹幕布局和多音轨选择由消费方实现。
 
+![Windows 11 上的 Scoop Video 播放器，顶部显示文件名和窗口按钮，底部悬浮双排播放控制条](docs/images/demo-windows-11.png)
+
+*Windows 11 实机截图。视频画面延伸到标题栏，悬浮控制条可在窗口内拖动。*
+
 ## 运行与依赖
 
 使用包含本轮编译器和原生链接修正的 Scoop 工具链，在 macOS 图形会话中运行：
