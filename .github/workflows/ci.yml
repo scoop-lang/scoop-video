@@ -95,12 +95,27 @@ jobs:
       - if: runner.os != 'Windows'
         name: Build, test and package the release demo
         run: |
-          "$DRIVER" bundle scoop.ui.video/examples/demo --frozen
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            sh scripts/bundle-macos.sh --frozen
+          else
+            "$DRIVER" bundle scoop.ui.video/examples/demo --frozen
+          fi
           "$DRIVER" test --example demo --release --frozen
           if [[ "$RUNNER_OS" == Linux ]]; then
             sudo apt-get -s install ./target/bundle/*/release/*/deb/*.deb
           else
-            codesign --verify --deep --strict target/bundle/*/release/*/app/*.app
+            apps=(target/bundle/*/release/*/app/*.app)
+            codesign --verify --deep --strict "${apps[0]}"
+            for lib in avformat.63 avcodec.63 avutil.61 swresample.7 swscale.10; do
+              test -f "${apps[0]}/Contents/Frameworks/lib$lib.dylib"
+            done
+            otool -L "${apps[0]}/Contents/Frameworks/"*.dylib | awk '
+              /^[[:space:]]+\// && $1 !~ /^\/(usr\/lib|System\/Library)\// {
+                print "Unexpected absolute library path", $1
+                bad = 1
+              }
+              END { exit bad }
+            '
           fi
       - if: runner.os == 'Linux'
         name: Run the component and software decoder suites on Weston
@@ -120,6 +135,16 @@ jobs:
             sleep 0.1
           done
           test -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY"
+          # Exercise the installed demo's window options as well as the component.
+          dpkg-deb -x target/bundle/*/release/*/deb/*.deb "$RUNNER_TEMP/player"
+          log="$RUNNER_TEMP/video-demo.log"
+          rc=0
+          timeout 5s env WAYLAND_DEBUG=1 "$RUNNER_TEMP/player/usr/bin/video-demo" \
+            scoop.video.tracks/tests/data/timed.mkv >"$log" 2>&1 || rc=$?
+          if [[ $rc != 124 ]] || [[ $(grep -c 'wl_surface.*\.commit(' "$log") -lt 5 ]]; then
+            tail -100 "$log"
+            exit 1
+          fi
           scoop test --workspace --release --frozen
           scoop test --example software --release --frozen
       - if: runner.os != 'Linux'

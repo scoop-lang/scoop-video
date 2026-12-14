@@ -1,11 +1,12 @@
 package scoop.ui.video
 
+import scoop.collections.ArrayDeque
 import scoop.platform.concurrent.ConditionVariable
 import scoop.platform.concurrent.Mutex
 import scoop.platform.concurrent.Thread
 import scoop.time.Duration
 
-/** Adapts a blocking CPU reader to one bounded, nonblocking PCM mailbox. */
+/** Reads ahead two seconds of PCM, also bounding the number of tiny blocks. */
 public class AsyncAudioDecoder public constructor(create: () -> AudioReader) : AudioDecoder {
     private val lock = Mutex()
     private val changed = ConditionVariable(lock)
@@ -15,7 +16,8 @@ public class AsyncAudioDecoder public constructor(create: () -> AudioReader) : A
     private var requested = Duration.ZERO
     private var state = AudioAvailability.Pending
     private var total: Duration? = None
-    private var pending: AudioPcmBlock? = None
+    private val pending = ArrayDeque<AudioPcmBlock>()
+    private var queuedFrames = 0L
     private var offset = 0L
     private var ended = false
     private var problem: String? = None
@@ -25,6 +27,15 @@ public class AsyncAudioDecoder public constructor(create: () -> AudioReader) : A
     public override val availability: AudioAvailability get() = lock.withLock { state }
     public override val duration: Duration? get() = lock.withLock { total }
 
+    private fun resetQueue() {
+        pending.clear()
+        queuedFrames = 0L
+        offset = 0L
+        ended = false
+    }
+
+    private fun full(): Boolean = queuedFrames >= 96000L || pending.size >= 128L
+
     public override fun start(position: Duration) {
         lock
             .withLock {
@@ -32,9 +43,7 @@ public class AsyncAudioDecoder public constructor(create: () -> AudioReader) : A
                 requested = position
                 revision += 1L
                 active = true
-                pending = None
-                offset = 0L
-                ended = false
+                resetQueue()
                 changed.broadcast()
             }
     }
@@ -43,7 +52,7 @@ public class AsyncAudioDecoder public constructor(create: () -> AudioReader) : A
         .withLock {
             val error = problem
             if (error != None) return@withLock AudioDecodeResult.Failed(error!!)
-            val block = pending ?:
+            val block = pending.firstOrNone() ?:
                 return@withLock if (ended || stopped)
                     AudioDecodeResult.Ended
                 else
@@ -54,7 +63,9 @@ public class AsyncAudioDecoder public constructor(create: () -> AudioReader) : A
             val time = frameTime(audioFrame(block.position) + offset)
             offset += count
             if (offset == block.samples.size / 2L) {
-                pending = None
+                pending.removeFirst()
+                queuedFrames -= offset
+                offset = 0L
                 changed.broadcast()
             }
             AudioDecodeResult.Samples(time, count.toInt())
@@ -65,8 +76,7 @@ public class AsyncAudioDecoder public constructor(create: () -> AudioReader) : A
             .withLock {
                 active = false
                 revision += 1L
-                pending = None
-                ended = false
+                resetQueue()
                 changed.broadcast()
             }
     }
@@ -90,14 +100,7 @@ public class AsyncAudioDecoder public constructor(create: () -> AudioReader) : A
                     .withLock {
                         while (
                             !stopped &&
-                                (
-                                    !active ||
-                                        (
-                                            (pending?.position != None || ended) &&
-                                                revision ==
-                                                expectedRevision
-                                        )
-                                )
+                                (!active || (revision == expectedRevision && (full() || ended)))
                         )
                             changed.await()
                         (revision, requested)
@@ -116,8 +119,8 @@ public class AsyncAudioDecoder public constructor(create: () -> AudioReader) : A
                             total = length
                             when (result) {
                                 case Block(val block) -> {
-                                    pending = Some(block);
-                                    offset = 0L
+                                    pending.addLast(block)
+                                    queuedFrames += block.samples.size / 2L
                                 }
 
                                 case Ended -> ended = true
@@ -158,7 +161,7 @@ public class AsyncAudioDecoder public constructor(create: () -> AudioReader) : A
             .withLock {
                 if (stopped) return@withLock
                 stopped = true
-                pending = None
+                resetQueue()
                 changed.broadcast()
             }
         worker.dispose()

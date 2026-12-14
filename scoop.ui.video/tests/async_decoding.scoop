@@ -11,6 +11,76 @@ import scoop.time.Duration
 @Test
 private class AsyncDecoderTest {
     @Test
+    fun queuedVideoWaitsForItsTimestampAndReleasesFramesOnSeek() {
+        val prefetched = AtomicBoolean(false)
+        val released = AtomicInt(0)
+        val reader = BufferedVideo(prefetched, released)
+        val first = VideoDecodeRequest(Duration.ZERO, true, 1L, Duration.ZERO)
+        AsyncVideoDecoder { reader }
+            .use { decoder ->
+                decoder.poll(first)
+                awaitFlag(prefetched)
+                assertEquals(Duration.ZERO, takeFrame(decoder.poll(first)))
+                val late = first.{position: Duration.milliseconds(110L)}
+                assertEquals(Duration.milliseconds(80L), takeFrame(decoder.poll(late)))
+                assertEquals(1L, decoder.discardedFrames())
+                when (decoder.poll(late)) {
+                    case Pending -> {}
+                    else -> assertTrue(false, Some("A future frame was delivered early"))
+                }
+                val held = late.{playing: false, position: Duration.milliseconds(155L)}
+                assertEquals(Duration.milliseconds(120L), takeFrame(decoder.poll(held)))
+                when (decoder.poll(held)) {
+                    case Pending -> {}
+                    else -> assertTrue(false, Some("Paused redraw consumed a future frame"))
+                }
+                val seek = first.{position: Duration.seconds(1L), playing: false, revision: 2L}
+                val began = MonotonicTimeSource.markNow()
+                while (true) {
+                    val result = decoder.poll(seek)
+                    when (result) {
+                        case Pending -> {
+                            assertTrue(began.elapsedNow() < Duration.seconds(3L))
+                            sleep(Duration.milliseconds(1L))
+                        }
+
+                        else -> {
+                            assertEquals(seek.position, takeFrame(result))
+                            break
+                        }
+                    }
+                }
+            }
+        assertEquals(9, released.load())
+    }
+
+    @Test
+    fun bufferedAudioDrainsInOrderBeforeEndAndFlushesOnRestart() {
+        val prefetched = AtomicBoolean(false)
+        AsyncAudioDecoder { BufferedAudio(prefetched) }
+            .use { decoder ->
+                awaitPresent(decoder)
+                decoder.start(Duration.ZERO)
+                awaitFlag(prefetched)
+                val samples = MutableArray<Float>(4096L) { _ -> 0.0f }
+                for (i in 0L..<8L) {
+                    when (decoder.poll(samples)) {
+                        case Samples(val time, val count) -> {
+                            assertEquals(frameTime(i * 2048L), time)
+                            assertEquals(2048, count)
+                        }
+
+                        else -> assertTrue(false, Some("Buffered audio was lost"))
+                    }
+                }
+                decoder.start(Duration.ZERO)
+                awaitAudio(decoder, samples)
+                decoder.start(Duration.seconds(1L))
+                assertEquals(Duration.seconds(1L), awaitAudio(decoder, samples)._1)
+            }
+    }
+
+    @Test
     fun slowVideoDoesNotBlockPollAndClosingRejectsLateFrames() {
         val entered = AtomicBoolean(false)
         val released = AtomicInt(0)
@@ -64,6 +134,57 @@ private class AsyncDecoderTest {
         }
         awaitFlag(closed)
     }
+}
+
+private fun takeFrame(result: VideoDecodeResult): Duration = when (result) {
+    case Frame(val frame) -> frame.use { picture -> picture.position }
+    else -> throw IllegalStateException(Some("Expected a queued frame"))
+}
+
+private class BufferedVideo(
+    private val prefetched: AtomicBoolean,
+    private val released: AtomicInt
+) : VideoReader {
+    private var cursor = Duration.ZERO
+    private var count = 0
+    public override val duration: Duration? get() = None
+    public override fun seek(position: Duration) {
+        count = 0
+        cursor = position
+    }
+    public override fun read(): VideoDecodeResult {
+        if (count == 8) {
+            prefetched.store(true)
+            return VideoDecodeResult.Ended
+        }
+        val frame = RgbaVideoFrame(1, 1, Array<Byte>(4L) { _ -> 0.toByte() }, cursor)
+        cursor += Duration.milliseconds(40L)
+        count += 1
+        return VideoDecodeResult.Frame(CountedFrame(frame, released))
+    }
+    public override fun close() {}
+}
+
+private class BufferedAudio(private val prefetched: AtomicBoolean) : AudioReader {
+    private var cursor = 0L
+    private var count = 0
+    public override val availability: AudioAvailability get() = AudioAvailability.Present
+    public override val duration: Duration? get() = None
+    public override fun seek(position: Duration) {
+        count = 0
+        cursor = audioFrame(position)
+    }
+    public override fun read(): AudioReadResult {
+        if (count == 8) {
+            prefetched.store(true)
+            return AudioReadResult.Ended
+        }
+        val block = AudioPcmBlock(frameTime(cursor), Array<Float>(4096L) { _ -> 0.25f })
+        count += 1
+        cursor += 2048L
+        return AudioReadResult.Block(block)
+    }
+    public override fun close() {}
 }
 
 private class CountedFrame(private val frame: VideoFrame, private val released: AtomicInt) :

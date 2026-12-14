@@ -10,7 +10,7 @@
 
 ## 运行与依赖
 
-以下命令从仓库根目录运行，CI 使用 Scoop `0.1.0-alpha.3`。Windows 请用[一键构建脚本](#windows)，Linux 请先[安装系统开发包](#linux)。在 macOS 图形会话中可直接使用系统后端。播放系统不支持的编码、提取内嵌字幕和运行完整测试需要[安装 FFmpeg 9](#macos)。
+以下命令从仓库根目录运行，CI 使用 Scoop `0.1.0-alpha.3`。Windows 请用[一键构建脚本](#windows)，Linux 请先[安装系统开发包](#linux)。macOS 的应用包已包含 FFmpeg。从源码运行时，使用 FFmpeg 解码、读取内嵌字幕、运行完整测试和打包都需要[安装 FFmpeg 9](#macos)。
 
 ~~~sh
 scoop run --example demo --release
@@ -45,6 +45,8 @@ scoop run --example demo --release -- film.mp4 translations/zh.srt
 
 支持 MP4 的 `mov_text`（tx3g）以及 MKV 中的 SubRip 和 ASS/SSA 文本轨。字幕面板显示轨道编号、格式和标题或语言。Demo 保留换行、重叠对白和常用 ASS 样式，包括对齐、主色、粗体、斜体与行首覆盖标签。复杂动画、矢量绘图、卡拉 OK 特效和内嵌字体尚未实现。暂不支持 SUB/IDX、WebVTT 和位图字幕。
 
+打开大文件时，按 `C` 即可在读取轨道信息后选轨，无需等到整片扫描结束。Demo 按播放位置向前预读 6 秒，保留最近 8 秒的对白。跳出当前范围时，后台读者根据容器索引重新定位，暂停时填满当前范围就停止读取。
+
 ### macOS
 
 ~~~sh
@@ -54,9 +56,9 @@ scoop run --example demo --release -- --ffmpeg film.mp4
 scoop run --example demo --release -- --system scoop.ui.video/tests/data/video.mp4
 ~~~
 
-Demo 默认先用 AVFoundation。视频轨无法解码、首帧前发生错误或 1.5 秒仍未交付画面时，自动改用 FFmpeg 的 CPU 音视频解码器。安装 FFmpeg 后，MKV 直接使用该后端。`--ffmpeg` 和 `--system` 只在首个参数位置生效，可分别固定软件后端和系统后端。
+Demo 默认先用 AVFoundation。视频轨无法解码、首帧前发生错误或 1.5 秒仍未交付画面时，自动改用 FFmpeg 的 CPU 音视频解码器。FFmpeg 可用时，MKV 直接使用该后端。`--ffmpeg` 和 `--system` 只在首个参数位置生效，可分别固定软件后端和系统后端。
 
-FFmpeg 9 的动态库在运行时加载。查找路径为应用的 `Contents/Frameworks` 及 Homebrew 的 `/opt/homebrew/opt/ffmpeg/lib`（Apple Silicon）或 `/usr/local/opt/ffmpeg/lib`（Intel）。默认打包的应用不附带这些动态库。没有安装 FFmpeg 时，AVFoundation 和外挂 SRT、ASS、SSA 仍可用。
+运行时优先从应用的 `Contents/Frameworks` 加载 FFmpeg 9，再尝试 Homebrew 的 `/opt/homebrew/opt/ffmpeg/lib`（Apple Silicon）或 `/usr/local/opt/ffmpeg/lib`（Intel）。[打包后的应用](#打包-demo)在没有 Homebrew 的 Mac 上也能使用 FFmpeg。从源码运行且没有安装 FFmpeg 时，AVFoundation 和外挂 SRT、ASS、SSA 仍可用。
 
 ### Linux
 
@@ -71,7 +73,7 @@ sudo apt-get install -y build-essential pkg-config \
 scoop build --example demo --release --locked
 ~~~
 
-在 Wayland 桌面中运行示例，默认连接当前会话。
+在 Wayland 桌面中运行示例，窗口主题跟随系统。远程测试时可在命令前指定当前用户已登录桌面的显示套接字，例如 `WAYLAND_DISPLAY=wayland-0`。
 
 ~~~sh
 scoop run --example demo --release -- scoop.ui.video/tests/data/video-audio.mp4
@@ -132,12 +134,12 @@ Windows x64 需要安装 Visual Studio 的「使用 C++ 的桌面开发」工作
 
 | 平台 | 打包命令 | 产物 |
 | --- | --- | --- |
-| macOS | `scoop bundle scoop.ui.video/examples/demo --locked` | `Scoop Video.app` |
-| Ubuntu 26.04 x86-64 | `scoop bundle scoop.ui.video/examples/demo --locked` | `video-demo_0.1.0-1_amd64.deb` |
-| Windows x64（PowerShell） | `.\scripts\build-windows.ps1 -Bundle` | `video-demo-0.1.0-x86_64.exe` |
+| macOS | `scripts/bundle-macos.sh --locked` | `Scoop Video.app` |
+| Ubuntu 26.04 x86-64 | `scoop bundle scoop.ui.video/examples/demo --locked` | `video-demo_0.1.1-1_amd64.deb` |
+| Windows x64（PowerShell） | `.\scripts\build-windows.ps1 -Bundle` | `video-demo-0.1.1-x86_64.exe` |
 
-- **macOS** 使用系统的 `iconutil` 和 `codesign`，默认生成适合本机测试的 ad-hoc 签名。双击应用即可启动。
-- **Ubuntu** 打包前额外运行 `sudo apt-get install -y patchelf dpkg`。在产物目录用 `sudo apt install ./video-demo_0.1.0-1_amd64.deb` 安装，APT 会一并安装运行库。安装后可从应用菜单启动 Scoop Video，或运行 `video-demo`。其他发行版需按其 FFmpeg 等库的 ABI 调整 `bundle.linux.deb.depends`。
+- **macOS** [打包脚本](scripts/bundle-macos.sh)从 `brew --prefix ffmpeg` 或环境变量 `FFMPEG_DIR` 指定的安装目录取库。脚本在 `build/macos` 准备五个动态库的实体文件与随附的许可文件，再调用 `scoop bundle` 收集间接依赖、改写加载路径并生成适合本机测试的 ad-hoc 签名。请使用脚本完成准备和打包。
+- **Ubuntu** 打包前额外运行 `sudo apt-get install -y patchelf dpkg`。在产物目录用 `sudo apt install ./video-demo_0.1.1-1_amd64.deb` 安装，APT 会一并安装运行库。安装后可从应用菜单启动 Scoop Video，或运行 `video-demo`。其他发行版需按其 FFmpeg 等库的 ABI 调整 `bundle.linux.deb.depends`。
 - **Windows** 脚本先链接 FFmpeg，再将播放器、五个 DLL 和共享构建提供的许可证与说明文件打进当前用户的 NSIS 安装包。脚本优先使用 `PATH` 中的 `makensis.exe`，缺少时下载 NSIS 3.13，校验 SHA-256 后缓存到 `build\deps`。普通构建无需 NSIS。
 
 ### 组件依赖
@@ -146,7 +148,7 @@ PCM 流暂停 / 恢复由 registry 上的 scoop.audio 0.1.1 提供。消费方�
 
 ~~~toml
 [dependencies]
-"scoop:scoop.ui.video" = { path = "../scoop-video/scoop.ui.video", version = "0.1.0" }
+"scoop:scoop.ui.video" = { path = "../scoop-video/scoop.ui.video", version = "0.1.1" }
 ~~~
 
 本地尚未更新安装工具链时，可直接使用本轮构建的开发命令。从工作区根设置：
@@ -206,7 +208,7 @@ class Movie(private val source: Path, scope: ComponentScope) : Component(scope) 
 | AudioDecoder | 查询音轨状态，按请求启动 / 停止，立即提供已有的 48 kHz 双声道 PCM |
 | VideoReader / AudioReader | 可阻塞的读者，由 AsyncVideoDecoder / AsyncAudioDecoder 在专用线程执行 |
 
-视频邮箱最多一个可交付帧和一个未来帧，音频邮箱最多一个 PCM 块。慢解码返回 Pending，保持上一帧或等待 / 追赶，不访问空帧。重定位拒绝旧序号的结果。异步 close 在锁外等待当前这次有限读取及清理，避免宿主退出时遗留工作线程；播放轮询和暂停不等待解码。
+异步视频读者按 RGBA 帧大小和 96 MiB 的参考预算预读 2～12 帧。异步音频读者和 AVFoundation 音频读者以 2 秒 PCM 或 128 块为预读阈值。AVPlayer 的首选前向缓冲时长为 5 秒。慢解码返回 Pending，重定位时丢弃旧序号的结果。播放轮询和暂停不等待解码，异步 close 在锁外等待当前读取及清理。
 
 [完整接口](scoop.ui.video/src/decoding.scoop) · [真实 FFmpeg 读者](scoop.ui.video/examples/software/src/readers.scoop) · [软件示例](scoop.ui.video/examples/software/README.md)
 
@@ -228,7 +230,7 @@ syncPolicy(PlaybackSyncContext) 返回 PlaybackSyncDecision。上下文含墙钟
 - wallClockSync 继续墙钟，丢弃迟到视频，让旧音频追赶。
 - 自定义策略可暂停 PCM 消费并保留队列，让慢视频追上，也可独立控制音频和视频的推进。
 
-PCM 队列容量为 100 ms，UI 仅用 tryWrite，短写保留余部。时间空隙补静音，重叠样本裁去，EOF 后按已知视频时长补尾。consumedFrames 是混音器取走的位置；设备与显示器仍有延迟，策略可按应用需要调整。[音频合同](docs/audio.md) · [同步 API](scoop.ui.video/src/synchronization.scoop)
+设备输出队列容量为 250 ms。默认同步策略在启动或缓冲耗尽后等待约 100 ms 的 PCM，片尾剩余部分可直接播放。UI 仅用 tryWrite，短写保留余部。时间空隙补静音，重叠样本裁去，EOF 后按已知视频时长补尾。consumedFrames 是混音器取走的位置，设备与显示器仍有延迟。[音频合同](docs/audio.md) · [同步 API](scoop.ui.video/src/synchronization.scoop)
 
 ## 字幕、弹幕和多个浮层
 
@@ -238,7 +240,7 @@ PCM 队列容量为 100 ms，UI 仅用 tryWrite，短写保留余部。时间空
 | --- | --- |
 | [scoop.video.srt](scoop.video.srt/src/srt.scoop) | `parseSrt(text)` 返回时间和原始文本，`srtPlainText(text)` 处理常见标签与转义 |
 | [scoop.video.ass](scoop.video.ass/src/ass.scoop) | `parseAss(text)` 解析 ASS/SSA 脚本，`AssScript(header).packet(start, end, text)` 解析 MKV 对白包 |
-| [scoop.video.tracks](scoop.video.tracks/src/tracks.scoop) | `readSubtitleTracks(path)` 用 libavformat 读取 MP4/MKV 的轨道元数据、脚本头和时间包，阻塞调用应放在后台线程 |
+| [scoop.video.tracks](scoop.video.tracks/src/tracks.scoop) | `SubtitleTrackReader(path)` 先提供轨道元数据和脚本头，支持 `seek` 和 `readUntil` 分批读取。用 `use` 关闭读者。需要完整字幕时可用 `readSubtitleTracks(path)`。两种读取均应放在后台线程 |
 
 VideoPlayerOptions.overlays 是按顺序叠加的 VideoOverlay 列表。每层可为 Canvas 回调或普通 UI View，分别配置 opacity 和 BlendMode。VideoOverlayContext 提供控制器、媒体快照、视口和等比缩放后的视频矩形。
 
@@ -301,15 +303,15 @@ scoop test --example software --release --ignored \
 - macOS 和 Windows 运行字幕库和不依赖 Metal 或 D3D12 设备的解码测试。Windows 还使用与仓库头文件匹配的 FFmpeg 9.0.2 运行软件解码测试。
 - 真实音频输出设备用例保留为本地 `--ignored` 测试。
 
-CI 用 Scoop PM 生成源码包和索引，复用 `scoop-base-cones` 的脚本在本地模拟 S3 发布、重试和冲突。可以从 Actions 下载 `registry-candidate`。手动运行 [Release](.github/workflows/release.yml) 并输入形如 `scoop/scoop.ui.video/v0.1.0` 的标签，可为所选 Git ref 预演打包。预演不读取发布凭据，也不写入 R2。
+CI 用 Scoop PM 生成源码包和索引，复用 `scoop-base-cones` 的脚本在本地模拟 S3 发布、重试和冲突。可以从 Actions 下载 `registry-candidate`。手动运行 [Release](.github/workflows/release.yml) 并输入形如 `scoop/scoop.ui.video/v0.1.1` 的标签，可为所选 Git ref 预演打包。预演不读取发布凭据，也不写入 R2。
 
 正式发布前，在仓库 **Settings → Secrets and variables → Actions** 配置 secrets `R2_ACCESS_KEY_ID`、`R2_SECRET_ACCESS_KEY` 和 variables `R2_ENDPOINT_URL`、`R2_BUCKET_NAME`。空值或 `REPLACE_ME` 会阻止上传。
 
-先将根 [Cone.toml](Cone.toml) 中的工作区版本和本地依赖版本一起更新，刷新 `Cone.lock` 并合入 `main`。在对应提交上推送与包版本一致的标签，例如发布 `0.1.0` 时运行以下命令。
+先将根 [Cone.toml](Cone.toml) 中的工作区版本和本地依赖版本一起更新，刷新 `Cone.lock` 并合入 `main`。在对应提交上推送与包版本一致的标签，例如发布 `0.1.1` 时运行以下命令。
 
 ~~~sh
-git tag scoop/scoop.ui.video/v0.1.0
-git push origin refs/tags/scoop/scoop.ui.video/v0.1.0
+git tag scoop/scoop.ui.video/v0.1.1
+git push origin refs/tags/scoop/scoop.ui.video/v0.1.1
 ~~~
 
 只有推送版本标签才会发布。Release 复用同一提交在 `main` 上通过的 push CI，未查到时重新运行三平台测试。标签与实际包坐标一致且验证通过后，发布作业上传本次的候选包、更新包索引并刷新 registry 首页。同版本的相同内容可安全重试，内容冲突时停止发布。

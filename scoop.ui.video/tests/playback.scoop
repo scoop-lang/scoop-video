@@ -200,7 +200,7 @@ private class ExerciseView(private val trial: VideoExercise, scope: ComponentSco
                         assertTrue(
                             (interruptedAt - video).absoluteValue <= Duration.milliseconds(150L)
                         )
-                        // Let AVPlayer run past the queued 100 ms of PCM while UI polling stops.
+                        // Stop UI polling for longer than the 250 ms device queue.
                         sleep(Duration.milliseconds(400L))
                         phase = PlaybackStep.CheckRecovery
                     } else

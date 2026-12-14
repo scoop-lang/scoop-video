@@ -44,7 +44,7 @@ typedef struct {
   SwrContext *resample;
   AVChannelLayout input_layout;
   int input_rate, input_format;
-  int stream, status;
+  int stream, seek_stream, status;
   bool packet_ready, draining, audio;
   uint8_t *pixels;
   size_t pixel_capacity;
@@ -55,8 +55,7 @@ typedef struct {
   bool audio_cursor;
   int64_t audio_start, audio_end;
   int64_t video_floor;
-  // Contiguous output gathered into larger blocks: AsyncAudioDecoder holds one
-  // block, so its size bounds how much PCM each UI tick can submit.
+  // Gather contiguous output to amortize transfers to the PCM queue.
   float *gathered, *block;
   size_t gathered_capacity, block_capacity;
   int gathered_count, deferred;
@@ -140,6 +139,20 @@ void *sv_ffmpeg_open(const char *path, bool audio, void *hardware) {
     decoder->status = 1;
     return decoder;
   }
+  decoder->seek_stream = decoder->stream;
+  // Matroska Cues often only index video. Seeking an unindexed audio track
+  // can make the demuxer scan gigabytes from the beginning on a network share.
+  // Land on an indexed keyframe, then decode and trim audio to the exact target.
+  if (audio && strstr(decoder->format->iformat->name, "matroska")) {
+    for (unsigned i = 0; i < decoder->format->nb_streams; ++i) {
+      AVStream *candidate = decoder->format->streams[i];
+      if (candidate->codecpar->codec_type == AVMEDIA_TYPE_VIDEO &&
+          !(candidate->disposition & AV_DISPOSITION_ATTACHED_PIC)) {
+        decoder->seek_stream = (int)i;
+        break;
+      }
+    }
+  }
   AVStream *stream = decoder->format->streams[decoder->stream];
   decoder->audio_end = -1;
   if (stream->duration != AV_NOPTS_VALUE) {
@@ -186,8 +199,8 @@ void *sv_ffmpeg_open(const char *path, bool audio, void *hardware) {
   }
   if (accelerated) {
     decoder->codec->hw_device_ctx = av_buffer_ref(decoder->hardware);
-    // The player and asynchronous decoder hold a few pictures at once.
-    decoder->codec->extra_hw_frames = 8;
+    // Allow the 12-frame read-ahead queue plus presentation and in-flight frames.
+    decoder->codec->extra_hw_frames = 18;
     decoder->codec->thread_count = 1;
   }
 #endif
@@ -219,8 +232,7 @@ double sv_ffmpeg_duration(FfmpegDecoder *decoder) {
 int32_t sv_ffmpeg_seek(FfmpegDecoder *decoder, int64_t nanoseconds) {
   if (decoder->status != 0)
     return decoder->status;
-  // Seek in the selected stream; the default stream may be the video track.
-  AVStream *stream = decoder->format->streams[decoder->stream];
+  AVStream *stream = decoder->format->streams[decoder->seek_stream];
   int64_t target =
       av_rescale_q(nanoseconds, (AVRational){1, 1000000000}, stream->time_base);
   if (decoder->format->start_time != AV_NOPTS_VALUE)
@@ -230,7 +242,7 @@ int32_t sv_ffmpeg_seek(FfmpegDecoder *decoder, int64_t nanoseconds) {
   // trim them, so the first kept samples match an uninterrupted decode.
   if (decoder->audio)
     target -= av_rescale_q(100, (AVRational){1, 1000}, stream->time_base);
-  int result = avformat_seek_file(decoder->format, decoder->stream, INT64_MIN,
+  int result = avformat_seek_file(decoder->format, decoder->seek_stream, INT64_MIN,
                                   target, target, AVSEEK_FLAG_BACKWARD);
   if (result < 0)
     return fail(decoder, result);

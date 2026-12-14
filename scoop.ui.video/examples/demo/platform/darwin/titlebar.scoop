@@ -5,6 +5,7 @@ import scoop.window.native.*
 import scoop.window.platform.macos.*
 
 internal fun WindowAttributesBuilder.configureTitlebar() {
+    theme = Some(Theme.Dark)
     frame = WindowFrame.System(WindowContentMode.Extended)
     macOSTitlebar { transparent = true }
 }

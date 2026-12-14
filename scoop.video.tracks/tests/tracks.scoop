@@ -54,6 +54,37 @@ private class SubtitleTrackTest {
     }
 
     @Test
+    fun catalogPrecedesPacketsAndBatchesCanRestartAfterSeek() {
+        val dir = createTempDirectory()
+        try {
+            val file = dir.resolve(Path.fromString("timed.mkv"))
+            file.writeAllBytes(includeBytes("data/timed.mkv"))
+            SubtitleTrackReader(file)
+                .use { reader ->
+                    assertEquals(2L, reader.tracks.size)
+                    assertEquals("中文", reader.tracks[1L].title)
+                    assertTrue(reader.tracks[1L].isDefault)
+                    assertEquals(0L, reader.tracks[0L].packets.size)
+                    val first = reader.readUntil(Some(Duration.milliseconds(250L)))
+                    assertEquals(1L, first[0L].packets.size)
+                    assertEquals(Duration.milliseconds(125L), first[0L].packets[0L].start)
+                    assertEquals(1L, first[1L].packets.size)
+                    val rest = reader.readUntil(None)
+                    assertEquals(1L, rest[0L].packets.size)
+                    assertEquals(Duration.milliseconds(750L), rest[0L].packets[0L].start)
+                    assertEquals(0L, rest[1L].packets.size)
+                    reader.seek(Duration.ZERO)
+                    assertEquals(0L, reader.readUntil(None) { true }.size)
+                    assertEquals(2L, reader.readUntil(None)[0L].packets.size)
+                    reader.close()
+                    assertFailsWith<IllegalStateException> { reader.readUntil(None) }
+                }
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
     fun cancellationAndFailure() {
         val path = Path.fromString("missing.mkv")
         assertEquals(0L, readSubtitleTracks(path) { true }.size)

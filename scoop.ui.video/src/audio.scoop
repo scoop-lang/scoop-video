@@ -5,6 +5,11 @@ import scoop.platform.time.MonotonicInstant
 import scoop.platform.time.MonotonicTimeSource
 import scoop.time.Duration
 
+// Leave most read-ahead in unscaled PCM so volume changes remain responsive.
+private val outputFrames = 12000
+
+private val resumeFrames = 4800L
+
 /** Owns device output independently of the selected audio and video decoders. */
 internal class VideoAudio(
     private val model: VideoController,
@@ -111,15 +116,23 @@ internal class VideoAudio(
                 reader.start(frameTime(origin))
                 val device = output ?: AudioOutput.open()
                 output = Some(device)
-                val active = device.openStream(4800)
+                val active = device.openStream(outputFrames)
                 stream = Some(active)
-                advancing = true
+                active.pause()
+                advancing = false
+                waiting = true
                 active
             }
         }
         val limit: Long? = when (model.duration) {
             case Some(val time) -> Some(audioFrame(time))
             case None -> None
+        }
+        // The queue may have drained between ticks just as a small block
+        // became available. Check before writing so it cannot play in isolation.
+        if (advancing && !eof && submitted > 0L && pcm.consumedFrames == submitted) {
+            setAdvancing(false)
+            waiting = true
         }
         while (limit == None || origin + submitted < limit!!) {
             val next = origin + submitted
@@ -169,7 +182,11 @@ internal class VideoAudio(
             submitted += written
         }
         observe(pcm.consumedFrames)
-        waiting = consumed == submitted && !eof
+        // After an underrun, rebuild a cushion before restarting the mixer.
+        // Always release the final partial queue, including very short clips.
+        val remaining = submitted - consumed
+        val complete = eof || (limit != None && origin + submitted >= limit!!)
+        waiting = !complete && (remaining == 0L || (waiting && remaining < resumeFrames))
     }
 
     /** Drop stale queued PCM without restarting a slow reader on every tick. */
@@ -183,7 +200,7 @@ internal class VideoAudio(
         origin = target
         submitted = 0L
         restartClock()
-        stream = Some(device.openStream(4800))
+        stream = Some(device.openStream(outputFrames))
         advancing = true
     }
 

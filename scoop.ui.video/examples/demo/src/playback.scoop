@@ -4,6 +4,7 @@ import scoop.collections.*
 import scoop.platform.fs.Path
 import scoop.platform.system.*
 import scoop.platform.time.MonotonicInstant
+import scoop.platform.time.MonotonicTimeSource
 import scoop.time.Duration
 import scoop.ui.state
 import scoop.ui.video.*
@@ -16,6 +17,25 @@ internal enum RepeatMode {
 
 internal enum Backend {
     Auto, System, Ffmpeg
+}
+
+// A 4K seek may need to decode a whole group of pictures. Keep prebuffered
+// PCM paused until the first picture arrives so it isn't already late.
+internal class FirstPictureSync {
+    private var waitingSince: MonotonicInstant? = None
+
+    fun decide(context: PlaybackSyncContext, now: MonotonicInstant): PlaybackSyncDecision {
+        val normal = audioClockSync(context)
+        if (!normal.advancing || context.audioTime == None || context.videoTime != None) {
+            waitingSince = None
+            return normal
+        }
+        val start = waitingSince ?: now
+        waitingSince = Some(start)
+        // A video stream may intentionally begin later than its audio.
+        if (now - start >= Duration.seconds(1L)) return normal
+        return normal.{advancing: false, audioAdvancing: false}
+    }
 }
 
 internal class PlaybackQueue(initial: Array<Path>, private val backend: Backend = Backend.Auto) {
@@ -103,10 +123,19 @@ internal class PlaybackQueue(initial: Array<Path>, private val backend: Backend 
     }
 
     private fun controller(path: Path, play: Boolean): VideoController {
+        val sync = FirstPictureSync()
+        val policy: VideoSyncPolicy = { context -> sync.decide(context, MonotonicTimeSource.now()) }
         if (!usingFfmpeg)
-            return VideoController(path, autoPlay = play, volume = volume, muted = muted)
+            return VideoController(
+                path,
+                autoPlay = play,
+                volume = volume,
+                muted = muted,
+                syncPolicy = policy
+            )
         return VideoController(
             path, autoPlay = play, volume = volume, muted = muted,
+            syncPolicy = policy,
             videoDecoder = { context -> ffmpegVideoDecoder(context) },
             audioDecoder = { source -> ffmpegAudioDecoder(source) }
         )

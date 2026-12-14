@@ -161,6 +161,7 @@ void *sv_open(void *dev, void *cmd, const char *path, SVNotify notify,
         }];
         p->output.suppressesPlayerRendering = YES;
         AVPlayerItem *item = [AVPlayerItem playerItemWithURL:url];
+        item.preferredForwardBufferDuration = 5.0;
         [item addOutput:p->output];
         p->av = [AVPlayer playerWithPlayerItem:item];
         p->av.muted = YES;

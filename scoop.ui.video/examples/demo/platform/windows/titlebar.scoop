@@ -5,6 +5,7 @@ import scoop.window.native.*
 import scoop.window.platform.windows.*
 
 internal fun WindowAttributesBuilder.configureTitlebar() {
+    theme = Some(Theme.Dark)
     // Extended keeps DWM's buttons and their hit tests even when playback UI is hidden.
     frame = WindowFrame.Client
 }

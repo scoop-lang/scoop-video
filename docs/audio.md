@@ -1,12 +1,13 @@
 # 视频音轨与 Scoop 音频输出
 
-scoop.audio 提供默认设备、PCM 有界队列、混音及消费进度，scoop.ui.video 提供压缩音轨解码、播放编排和同步。默认音频解码器使用 AVFoundation，也可通过 AudioDecoderFactory 接入自己的 AudioDecoder，或用 AsyncAudioDecoder 承接阻塞的 AudioReader。
+scoop.audio 提供默认设备、PCM 有界队列、混音及消费进度，scoop.ui.video 提供压缩音轨解码、播放编排和同步。默认音频解码器在 macOS 使用 AVFoundation，在 Linux 和 Windows 使用 FFmpeg。也可通过 AudioDecoderFactory 接入自己的 AudioDecoder，或用 AsyncAudioDecoder 承接阻塞的 AudioReader。
 
 ## 音轨、PCM 与生命周期
 
 - 默认读取第一条音轨，输出 48 kHz 双声道交错 float32。无音轨与查询中分别为 Missing / Pending，实际解码错误为 Failed。
 - 播放用 AudioOutput / AudioStream。系统视频播放器保持静音，并在媒体就绪时禁用其音轨。无音轨或显式静音不打开 scoop.audio 输出设备。
-- 队列容量为 100 ms。UI 只用 tryWrite，保留短写余部，不等待解码或队列空间；异步读者最多保留一个 PCM 块。
+- AsyncAudioDecoder 和 AVAssetReader 在后台预读，累积约 2 秒原始 PCM（96,000 帧）或 128 块后等待消费。每块保留自己的时间戳，重定位时清空旧队列，校验读者版本后才接收新数据。
+- 设备输出队列容量为 250 ms（12,000 帧）。默认同步策略在启动或欠载后等队列积累至少 100 ms（4,800 帧）再恢复播放，片尾和短片可直接排空。UI 只用 tryWrite，保留短写余部，不等待解码或队列空间。
 - PCM 时间空隙补静音，重叠部分裁去，已知视频时长下补足音轨尾段。块必须包含完整立体声帧且时间向前。
 - volume 是 0～1 的有限线性增益，作用于后续提交的样本。muted 关闭流与输出，取消静音从当前媒体位置继续。
 - 用户暂停冻结媒体位置并丢弃未消费 PCM；继续、跳转和重播重新定位读者。策略的 audioAdvancing = false 使用流的暂停 / 恢复，保留队列及读者。

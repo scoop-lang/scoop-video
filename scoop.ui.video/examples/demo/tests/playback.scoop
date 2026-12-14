@@ -2,6 +2,7 @@ package scoop.examples.video
 
 import scoop.graphics.*
 import scoop.platform.fs.Path
+import scoop.platform.time.MonotonicTimeSource
 import scoop.test.*
 import scoop.time.Duration
 import scoop.ui.video.*
@@ -82,6 +83,24 @@ private class PlaybackQueueTest {
 
 @Test
 private class TransportTest {
+    @Test
+    fun audioWaitsForTheFirstPictureAfterEachSeekWithABoundedDelay() {
+        val sync = FirstPictureSync()
+        val now = MonotonicTimeSource.now()
+        val position = Duration.seconds(1200L)
+        val ready = PlaybackSyncContext(position, Some(position), None, None, true, false, true, 0L)
+        val hold = sync.decide(ready, now)
+        assertEquals(position, hold.position)
+        assertFalse(hold.advancing)
+        assertFalse(hold.audioAdvancing)
+        val visible = ready.{videoTime: Some(position)}
+        assertTrue(sync.decide(visible, now + Duration.milliseconds(400L)).audioAdvancing)
+        val seek = now + Duration.seconds(3L)
+        assertFalse(sync.decide(ready, seek).audioAdvancing)
+        assertTrue(sync.decide(ready, seek + Duration.seconds(1L)).audioAdvancing)
+        assertTrue(sync.decide(ready.{audioTime: None}, now).advancing)
+    }
+
     @Test
     fun holdPreviewReleaseAndCancel() {
         val player = VideoController(Path.fromString("timeline.mp4"))

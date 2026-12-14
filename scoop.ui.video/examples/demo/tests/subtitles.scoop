@@ -70,6 +70,27 @@ private class SubtitlesTest {
     }
 
     @Test
+    fun embeddedTracksCanBeSelectedBeforeTheFirstDialogue() {
+        val selection = SubtitleSelection()
+        val track = CaptionTrack("ASS", [], true)
+        selection.add([CaptionTrack("SRT", []), track], includeEmpty = true)
+        assertEquals(1L, selection.selected)
+        val overlay = selection.current!!
+        val long = Caption(at(100L), at(30000L), "long")
+        track.update(CaptionTrack("ASS", [long]), Duration.ZERO, false)
+        assertEquals("long", overlay.at(at(500L))[0L].text)
+        val later = Caption(at(23000L), at(24000L), "later")
+        track.update(CaptionTrack("ASS", [later]), at(15000L), true)
+        assertEquals(2L, overlay.at(at(23000L)).size)
+        track.update(CaptionTrack("ASS", [long]), at(10000L), true)
+        assertEquals(1L, overlay.at(at(23000L)).size)
+        selection.select(-1L)
+        track.update(CaptionTrack("ASS", []), at(30000L), false)
+        assertTrue(overlay.empty)
+        assertEquals(-1L, selection.selected)
+    }
+
+    @Test
     fun explicitSelectionSurvivesLateTrackDiscovery() {
         val sub = CaptionTrack("SRT", [Caption(at(5L), at(200L), "Hi")])
         val ass = embeddedTrack(
