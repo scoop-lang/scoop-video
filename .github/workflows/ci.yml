@@ -57,7 +57,7 @@ jobs:
         name: Install FFmpeg, GTK and headless Wayland
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential pkg-config \
+          sudo apt-get install -y build-essential pkg-config patchelf \
             libavformat-dev libavcodec-dev libavutil-dev libswscale-dev libswresample-dev \
             libgtk-4-dev libadwaita-1-dev libdbusmenu-glib-dev libegl-dev libgles-dev libgl1-mesa-dri \
             libfontconfig-dev libfreetype-dev libx11-dev libxkbcommon-dev weston
@@ -82,18 +82,23 @@ jobs:
           "$DRIVER" fmt --check --examples
           "$DRIVER" check --workspace --tests --release --frozen
       - if: runner.os == 'Windows'
-        name: Build and test the Windows release demo
+        name: Build, test and package the Windows release demo
         shell: pwsh
         run: |
-          .\scripts\build-windows.ps1 -UsePinnedFFmpeg -Frozen -Test
+          .\scripts\build-windows.ps1 -UsePinnedFFmpeg -Frozen -Test -Bundle
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           "$PWD\build\windows" >> $env:GITHUB_PATH
           "FFMPEG_LIB=$PWD\build\windows\lib" >> $env:GITHUB_ENV
       - if: runner.os != 'Windows'
-        name: Build and test the release demo
+        name: Build, test and package the release demo
         run: |
-          "$DRIVER" build --example demo --release --frozen
+          "$DRIVER" bundle scoop.ui.video/examples/demo --frozen
           "$DRIVER" test --example demo --release --frozen
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            sudo apt-get -s install ./target/bundle/*/release/*/deb/*.deb
+          else
+            codesign --verify --deep --strict target/bundle/*/release/*/app/*.app
+          fi
       - if: runner.os == 'Linux'
         name: Run the component and software decoder suites on Weston
         env:

@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="-6 -6 96 96">
+  <linearGradient id="ocean" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="72" y2="87">
+    <stop stop-color="#45f0fc"/>
+    <stop offset=".54" stop-color="#1f78ff"/>
+    <stop offset="1" stop-color="#613de0"/>
+  </linearGradient>
+  <rect width="84" height="84" rx="21" fill="url(#ocean)"/>
+  <rect x=".5" y=".5" width="83" height="83" rx="21" fill="none" stroke="white" stroke-opacity=".35"/>
+  <circle cx="42" cy="42" r="32" fill="white" fill-opacity=".18"/>
+  <circle cx="42" cy="42" r="26.5" fill="#0f1f73" fill-opacity=".55"/>
+  <path transform="translate(26.5 26.5) scale(1.291667)" fill="white"
+        d="M5 3.3Q5 1.7 6.5 2.5L21 11Q22.5 12 21 13L6.5 21.5Q5 22.3 5 20.7Z"/>
+</svg>

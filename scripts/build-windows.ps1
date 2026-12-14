@@ -7,12 +7,14 @@ param(
     [string] $FFmpegDir,
     [Parameter(ParameterSetName = 'Pinned')]
     [switch] $UsePinnedFFmpeg,
+    [switch] $Bundle,
     [switch] $Test,
     [switch] $Frozen
 )
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
+$cache = Join-Path $root 'build\deps'
 $output = Join-Path $root 'build\windows'
 $lib = Join-Path $output 'lib'
 $exe = Join-Path $output 'VideoDemo.exe'
@@ -33,26 +35,42 @@ function Test-FFmpegSdk([string] $Directory) {
     return $true
 }
 
-function Get-PinnedFFmpeg {
-    $cache = Join-Path $root 'build\deps'
-    $sdk = Join-Path $cache $package
-    if (Test-FFmpegSdk $sdk) { return $sdk }
-
+function Expand-VerifiedArchive([string] $Name, [string] $Url, [string] $ExpectedHash) {
     $null = New-Item -ItemType Directory -Path $cache -Force
-    $zip = Join-Path $cache "$package.zip"
-    $url = "https://github.com/GyanD/codexffmpeg/releases/download/$version/$package.zip"
-    Write-Host "Downloading $package..."
+    $zip = Join-Path $cache "$Name.zip"
+    Write-Host "Downloading $Name..."
     $ProgressPreference = 'SilentlyContinue'
     try {
-        Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $zip
-        if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $sha256) {
-            throw "SHA-256 mismatch for $package.zip"
+        if (Get-Command curl.exe -CommandType Application -ErrorAction SilentlyContinue) {
+            curl.exe -fsSL --retry 3 $Url -o $zip
+            if ($LASTEXITCODE) { throw "Failed to download $Name.zip" }
+        } else {
+            Invoke-WebRequest -UseBasicParsing -Uri $Url -OutFile $zip
+        }
+        if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $ExpectedHash) {
+            throw "SHA-256 mismatch for $Name.zip"
         }
         Expand-Archive -LiteralPath $zip -DestinationPath $cache -Force
     } finally {
         if (Test-Path -LiteralPath $zip) { Remove-Item -LiteralPath $zip }
     }
+}
+
+function Get-PinnedFFmpeg {
+    $sdk = Join-Path $cache $package
+    if (!(Test-FFmpegSdk $sdk)) {
+        Expand-VerifiedArchive $package "https://github.com/GyanD/codexffmpeg/releases/download/$version/$package.zip" $sha256
+    }
     return $sdk
+}
+
+function Get-PinnedNSIS {
+    $nsis = Join-Path $cache 'nsis-3.13'
+    if (!(Test-Path -LiteralPath "$nsis\Bin\makensis.exe" -PathType Leaf)) {
+        $url = 'https://downloads.sourceforge.net/project/nsis/NSIS%203/3.13/nsis-3.13.zip'
+        Expand-VerifiedArchive 'nsis-3.13' $url 'ba63dffc4410ee89193e1cb5a41989991bd77c61068da17e3156d136b7b0b3d8'
+    }
+    return $nsis
 }
 
 if (!(Get-Command sco.exe -CommandType Application -ErrorAction SilentlyContinue)) {
@@ -84,6 +102,7 @@ foreach ($name in $libraries.Keys) {
 $lock = if ($Frozen) { '--frozen' } else { '--locked' }
 $flags = @('--example', 'demo', '--release', $lock, '--library-path', $lib)
 $originalPath = $env:PATH
+$originalNSISDir = $env:NSISDIR
 Push-Location -LiteralPath $root
 try {
     sco.exe build @flags -o $exe
@@ -97,7 +116,27 @@ try {
         if ($LASTEXITCODE) { exit $LASTEXITCODE }
     }
     Write-Host "Ready: $exe"
+    if ($Bundle) {
+        if (!(Get-Command makensis.exe -CommandType Application -ErrorAction SilentlyContinue)) {
+            $env:NSISDIR = Get-PinnedNSIS
+            $env:PATH = "$env:NSISDIR\Bin;$env:PATH"
+        }
+        $notices = Join-Path $output 'ffmpeg-notices'
+        $null = New-Item -ItemType Directory -Path $notices -Force
+        foreach ($file in @('LICENSE', 'README.txt')) {
+            if (Test-Path -LiteralPath "$FFmpegDir\$file" -PathType Leaf) {
+                Copy-Item -LiteralPath "$FFmpegDir\$file" -Destination $notices
+            } elseif (Test-Path -LiteralPath "$notices\$file") {
+                Remove-Item -LiteralPath "$notices\$file"
+            }
+        }
+        # Use the linked executable so the installer gets the same FFmpeg DLLs as the demo.
+        sco.exe bundle --executable $exe --target x86_64-pc-windows-msvc-ucrt `
+            --config 'scoop.ui.video\examples\demo\Bundle.toml'
+        if ($LASTEXITCODE) { exit $LASTEXITCODE }
+    }
 } finally {
+    $env:NSISDIR = $originalNSISDir
     $env:PATH = $originalPath
     Pop-Location
 }

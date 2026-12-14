@@ -32,7 +32,7 @@ Demo 采用 IINA 风格的双排浮动控制条。可多选、拖入或从命令
 | 音量、静音 | 上下方向键或滚轮、`M` |
 | 全屏、退出 | `F` 或双击画面，`Esc` 优先关闭侧栏再退出全屏 |
 
-[交互设计与调研](docs/IINA-DEMO.md) · [Demo 源码](scoop.ui.video/examples/demo/src/main.scoop)
+[交互设计与调研](docs/IINA-DEMO.md) · [Demo 源码](scoop.ui.video/examples/demo/src/main.scoop) · [打包 Demo](#打包-demo)
 
 ### Linux
 
@@ -101,6 +101,22 @@ Windows x64 需要安装 Visual Studio 的「使用 C++ 的桌面开发」工作
 `-UsePinnedFFmpeg` 跳过本机安装，使用与 CI 一致的下载包或缓存。`-Frozen` 只限制 Scoop 使用已缓存的锁定依赖，首次构建请省略该选项。
 
 播放器用 Skia 的 `ID3D12Device` 创建 D3D12VA 解码设备。能由 NV12 着色器显示的画面在 Skia 的队列上等待解码 fence 后，把亮度和色度平面复制成 R8 / RG8 纹理再采样，画面不经过内存；其余画面（10-bit、4:4:4、全范围、隔行或其他矩阵）从 GPU 取回后由 libswscale 转成 RGBA。设备不支持视频解码时自动使用 CPU 解码。
+
+### 打包 Demo
+
+三个平台共用 [Bundle.toml](scoop.ui.video/examples/demo/Bundle.toml)。在目标系统上准备好上面的构建依赖后，从仓库根目录运行对应命令。打包工具会构建 release 版本，并打印 `target/bundle/` 下的完整产物路径。
+
+| 平台 | 打包命令 | 产物 |
+| --- | --- | --- |
+| macOS | `scoop bundle scoop.ui.video/examples/demo --locked` | `Scoop Video.app` |
+| Ubuntu 26.04 x86-64 | `scoop bundle scoop.ui.video/examples/demo --locked` | `video-demo_0.1.0-1_amd64.deb` |
+| Windows x64（PowerShell） | `.\scripts\build-windows.ps1 -Bundle` | `video-demo-0.1.0-x86_64.exe` |
+
+- **macOS** 使用系统的 `iconutil` 和 `codesign`，默认生成适合本机测试的 ad-hoc 签名。双击应用即可启动。
+- **Ubuntu** 打包前额外运行 `sudo apt-get install -y patchelf dpkg`。在产物目录用 `sudo apt install ./video-demo_0.1.0-1_amd64.deb` 安装，APT 会一并安装运行库。安装后可从应用菜单启动 Scoop Video，或运行 `video-demo`。其他发行版需按其 FFmpeg 等库的 ABI 调整 `bundle.linux.deb.depends`。
+- **Windows** 脚本先链接 FFmpeg，再将播放器、五个 DLL 和共享构建提供的许可证与说明文件打进当前用户的 NSIS 安装包。脚本优先使用 `PATH` 中的 `makensis.exe`，缺少时下载 NSIS 3.13，校验 SHA-256 后缓存到 `build\deps`。普通构建无需 NSIS。
+
+### 组件依赖
 
 PCM 流暂停 / 恢复由 registry 上的 scoop.audio 0.1.1 提供。消费方声明：
 
