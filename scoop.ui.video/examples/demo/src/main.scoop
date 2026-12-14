@@ -10,7 +10,12 @@ import scoop.window.*
 fun main() {
     val args = arguments()
     val initial = Array<Path>(args.size - 1L) { i -> Path.fromOsString(args[i + 1L]) }
-    val app = Application(applicationOptions { lastWindowPolicy = LastWindowPolicy.Exit })
+    val app = Application(
+        applicationOptions {
+            applicationId = Some("org.scoop.examples.video-demo")
+            lastWindowPolicy = LastWindowPolicy.Exit
+        }
+    )
     UiHost(onRootError = { _, error -> throw error }) { host, active, event ->
         when (event) {
             case Resumed -> {

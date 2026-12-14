@@ -10,7 +10,7 @@
 
 ## 运行与依赖
 
-使用包含本轮编译器和原生链接修正的 Scoop 工具链，在 macOS 图形会话中运行：
+以下命令从仓库根目录运行，CI 使用 Scoop `0.1.0-alpha.3`。Windows 请用[一键构建脚本](#windows)，Linux 请先[安装系统开发包](#linux)。在 macOS 图形会话中可直接运行示例。
 
 ~~~sh
 scoop run --example demo --release
@@ -32,47 +32,91 @@ Demo 采用 IINA 风格的双排浮动控制条。可多选、拖入或从命令
 | 音量、静音 | 上下方向键或滚轮、`M` |
 | 全屏、退出 | `F` 或双击画面，`Esc` 优先关闭侧栏再退出全屏 |
 
-[交互设计与调研](docs/IINA-DEMO.md) · [Demo 源码](scoop.ui.video/examples/demo/src/main.scoop)
+[交互设计与调研](docs/IINA-DEMO.md) · [Demo 源码](scoop.ui.video/examples/demo/src/main.scoop) · [打包 Demo](#打包-demo)
 
 ### Linux
 
-Linux 后端需要 FFmpeg、EGL / GLES 开发包。VA-API 驱动可选：没有驱动时自动使用 CPU 解码。在 Ubuntu 上：
+Linux x86-64 需要 FFmpeg、EGL / GLES 和 GTK 4 的开发包。仅安装 `ffmpeg` 命令行工具会缺少编译所需的头文件和链接库。以 CI 使用的 Ubuntu 26.04 为例，先安装依赖，再构建 Demo。
 
 ~~~sh
-sudo apt install libavformat-dev libavcodec-dev libswscale-dev libswresample-dev libegl-dev libgles-dev
+sudo apt-get update
+sudo apt-get install -y build-essential pkg-config \
+  libavformat-dev libavcodec-dev libavutil-dev libswscale-dev libswresample-dev \
+  libgtk-4-dev libadwaita-1-dev libdbusmenu-glib-dev libegl-dev libgles-dev \
+  libfontconfig-dev libfreetype-dev libx11-dev libxkbcommon-dev
+scoop build --example demo --release --locked
 ~~~
 
-在 Wayland 会话中运行，命令与 macOS 相同：
+在 Wayland 桌面中运行示例，默认连接当前会话。
 
 ~~~sh
-WAYLAND_DISPLAY=wayland-0 scoop run --example demo --release -- scoop.ui.video/tests/data/video-audio.mp4
+scoop run --example demo --release -- scoop.ui.video/tests/data/video-audio.mp4
 ~~~
 
-播放器按 EGL 设备的 render node 打开 VA-API，在呈现画面的 GPU 上解码。能由 NV12 着色器显示的画面直接从 dma-buf 纹理采样；其余画面在 CPU 上转换，包括 10-bit、4:4:4、全范围、隔行或其他矩阵，以及驱动不支持的编码。GNOME 锁屏或窗口不可见时合成器不会发送帧回调，窗口测试需要可见的会话，也可使用 headless weston：
+硬件解码可选。播放器按 EGL 设备的 render node 打开 VA-API，在呈现画面的 GPU 上解码。没有匹配的 VA-API 驱动时自动使用 CPU 解码。能由 NV12 着色器显示的画面直接从 dma-buf 纹理采样，其余画面在 CPU 上转换，包括 10-bit、4:4:4、全范围、隔行或其他矩阵，以及驱动不支持的编码。
+
+GNOME 锁屏或窗口不可见时合成器不会发送帧回调。无桌面环境运行窗口测试时，可额外安装 Weston 和 Mesa 软件渲染驱动。下面的命令在子 shell 中启动临时 Wayland 会话。
 
 ~~~sh
-weston --backend=headless --renderer=gl --socket=wayland-test --idle-time=0 --refresh-rate=120000 &
-WAYLAND_DISPLAY=wayland-test scoop test --workspace --release
+sudo apt-get install -y weston libgl1-mesa-dri
+(
+  XDG_RUNTIME_DIR=$(mktemp -d) || exit 1
+  export XDG_RUNTIME_DIR
+  export WAYLAND_DISPLAY=wayland-test GDK_BACKEND=wayland LIBGL_ALWAYS_SOFTWARE=1
+  weston --backend=headless --renderer=gl --socket="$WAYLAND_DISPLAY" --idle-time=0 --refresh-rate=120000 &
+  pid=$!
+  trap 'kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null; rmdir "$XDG_RUNTIME_DIR"' EXIT
+  for i in $(seq 1 100); do
+    [ -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" ] && break
+    sleep 0.1
+  done
+  [ -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" ] || exit 1
+  scoop test --workspace --release
+)
 ~~~
 
-`--idle-time=0` 防止 weston 空闲后停发帧回调。默认刷新率约 40 Hz，用于 60 fps 素材时需要提高。
+`--idle-time=0` 防止 Weston 空闲后停发帧回调。默认刷新率约 40 Hz，用于 60 fps 素材时需要提高。
 
 ### Windows
 
-Windows 后端使用 FFmpeg 9 的共享库（avcodec-63、avformat-63、avutil-61、swscale-10、swresample-7）。仓库自带对应版本的头文件（[third_party/ffmpeg](scoop.ui.video/third_party/ffmpeg/README.md)），导入库和 DLL 需另行安装，例如 gyan.dev 的 shared 构建。链接器遇到同名的 `.lib` 和 `.dll.a` 会报歧义，因此把导入库单独放进一个目录，再用 `--library-path` 传入：
+Windows x64 需要安装 Visual Studio 的「使用 C++ 的桌面开发」工作负载和 Windows SDK，并将 Scoop 语言工具链的 `sco.exe` 加入 `PATH`。在 PowerShell 5.1 或 7 中运行[构建脚本](scripts/build-windows.ps1)，无需预装 FFmpeg。
 
-~~~sh
-FFMPEG=~/scoop/apps/ffmpeg-shared/current
-mkdir -p /c/tmp/ffmpeg-lib
-cp $FFMPEG/lib/lib{avcodec,avformat,avutil,swscale,swresample}.dll.a /c/tmp/ffmpeg-lib/
-sco run --example demo --release --library-path C:/tmp/ffmpeg-lib -- C:/tmp/01.mp4
-sco test --example demo --release --frozen --library-path C:/tmp/ffmpeg-lib
-sco test scoop.ui.video --release --library-path C:/tmp/ffmpeg-lib
+~~~powershell
+.\scripts\build-windows.ps1
+.\build\windows\VideoDemo.exe .\scoop.ui.video\tests\data\video-audio.mp4
 ~~~
 
-运行时 FFmpeg 的 `bin` 目录需在 PATH 中，或者把 DLL 放在程序旁边。
+脚本先检查环境变量 `FFMPEG_DIR` 和 Windows 包管理器 Scoop 的 `ffmpeg-shared\9.0.2` 安装目录。找不到可用版本时，脚本会下载与[仓库头文件](scoop.ui.video/third_party/ffmpeg/README.md)匹配的 [FFmpeg 9.0.2 共享构建](https://github.com/GyanD/codexffmpeg/releases/tag/9.0.2)，校验 SHA-256 后解压到 `build\deps`，后续构建复用缓存。
+
+脚本只把五个 `.dll.a` 导入库放入 `build\windows\lib`，通过 `--library-path` 传给 `sco.exe`，避免与同名 `.lib` 冲突。运行播放器时，将 `VideoDemo.exe` 和同目录的五个 DLL 放在一起即可，无需修改系统 `PATH`。
+
+~~~powershell
+# 构建并运行 Demo 测试
+.\scripts\build-windows.ps1 -Test
+
+# 使用已解压的共享构建，目录下应有 bin\*.dll 和 lib\lib*.dll.a
+.\scripts\build-windows.ps1 -FFmpegDir 'D:\SDKs\ffmpeg-9.0.2-full_build-shared'
+~~~
+
+`-UsePinnedFFmpeg` 跳过本机安装，使用与 CI 一致的下载包或缓存。`-Frozen` 只限制 Scoop 使用已缓存的锁定依赖，首次构建请省略该选项。
 
 播放器用 Skia 的 `ID3D12Device` 创建 D3D12VA 解码设备。能由 NV12 着色器显示的画面在 Skia 的队列上等待解码 fence 后，把亮度和色度平面复制成 R8 / RG8 纹理再采样，画面不经过内存；其余画面（10-bit、4:4:4、全范围、隔行或其他矩阵）从 GPU 取回后由 libswscale 转成 RGBA。设备不支持视频解码时自动使用 CPU 解码。
+
+### 打包 Demo
+
+三个平台共用 [Bundle.toml](scoop.ui.video/examples/demo/Bundle.toml)。在目标系统上准备好上面的构建依赖后，从仓库根目录运行对应命令。打包工具会构建 release 版本，并打印 `target/bundle/` 下的完整产物路径。
+
+| 平台 | 打包命令 | 产物 |
+| --- | --- | --- |
+| macOS | `scoop bundle scoop.ui.video/examples/demo --locked` | `Scoop Video.app` |
+| Ubuntu 26.04 x86-64 | `scoop bundle scoop.ui.video/examples/demo --locked` | `video-demo_0.1.0-1_amd64.deb` |
+| Windows x64（PowerShell） | `.\scripts\build-windows.ps1 -Bundle` | `video-demo-0.1.0-x86_64.exe` |
+
+- **macOS** 使用系统的 `iconutil` 和 `codesign`，默认生成适合本机测试的 ad-hoc 签名。双击应用即可启动。
+- **Ubuntu** 打包前额外运行 `sudo apt-get install -y patchelf dpkg`。在产物目录用 `sudo apt install ./video-demo_0.1.0-1_amd64.deb` 安装，APT 会一并安装运行库。安装后可从应用菜单启动 Scoop Video，或运行 `video-demo`。其他发行版需按其 FFmpeg 等库的 ABI 调整 `bundle.linux.deb.depends`。
+- **Windows** 脚本先链接 FFmpeg，再将播放器、五个 DLL 和共享构建提供的许可证与说明文件打进当前用户的 NSIS 安装包。脚本优先使用 `PATH` 中的 `makensis.exe`，缺少时下载 NSIS 3.13，校验 SHA-256 后缓存到 `build\deps`。普通构建无需 NSIS。
+
+### 组件依赖
 
 PCM 流暂停 / 恢复由 registry 上的 scoop.audio 0.1.1 提供。消费方声明：
 

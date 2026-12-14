@@ -6,6 +6,13 @@ name = "video-demo"
 version = { workspace = true }
 kind = "executable"
 
+[windows]
+subsystem = "gui"
+rc = "packaging/windows.rc"
+
+[tool.bundle]
+config = "Bundle.toml"
+
 [dependencies]
 "scoop:scoop.core" = "0.1.0"
 "scoop:scoop.std" = "0.1.0"

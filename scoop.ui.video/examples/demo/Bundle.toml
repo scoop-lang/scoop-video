@@ -1,0 +1,41 @@
+[bundle]
+schema = 1
+name = "video-demo"
+version = "0.1.0"
+identifier = "org.scoop.examples.video-demo"
+display-name = "Scoop Video"
+description = "Local video player built with Scoop UI"
+publisher = "Scoop contributors"
+homepage = "https://github.com/scoop-lang/scoop-video"
+icons = ["packaging/icon.png"]
+
+[[bundle.files]]
+from = "../../../build/windows/ffmpeg-notices"
+to = "licenses/ffmpeg"
+kind = "resource"
+when = { os = "windows" }
+
+[bundle.macos]
+formats = ["app"]
+
+[bundle.linux]
+formats = ["deb"]
+categories = ["AudioVideo", "Video", "Player"]
+terminal = false
+
+[bundle.linux.deb]
+maintainer = "Scoop contributors"
+section = "video"
+# Runtime packages for Ubuntu 26.04 amd64, matching the build environment in CI.
+depends = [
+    "libgtk-4-1 (>= 4.18)", "libadwaita-1-0 (>= 1.4)", "libglib2.0-0t64",
+    "libavformat62", "libavcodec62", "libavutil60", "libswscale9", "libswresample6",
+    "libegl1", "libgles2", "libx11-6", "libxkbcommon0", "libpulse0 | libasound2t64",
+    "libcairo2", "libpango-1.0-0", "libfontconfig1", "libfreetype6",
+    "libc6", "libstdc++6", "libgcc-s1", "zlib1g",
+]
+
+[bundle.windows]
+formats = ["nsis"]
+install-mode = "per-user"
+vc-runtime = "system"
