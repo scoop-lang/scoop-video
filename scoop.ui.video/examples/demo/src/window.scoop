@@ -1,6 +1,7 @@
 package scoop.examples.video
 
 import scoop.graphics.*
+import scoop.platform.system.*
 import scoop.platform.time.MonotonicTimeSource
 import scoop.surface.FrameSubmission
 import scoop.surface.WindowRegionHandle
@@ -24,10 +25,15 @@ internal class PlayerWindow(private val demo: Demo, scope: ComponentScope) : Ele
     private val controls = Controls()
     private val area = scope.createArea()
     private var caption: WindowRegionHandle? = None
+    private val windows = operatingSystem == OperatingSystem.Windows
+    private val winTitle = if (windows) Some(WindowsTitlebar(scope)) else None
+    private var title = "Scoop Video"
     private var titleHidden = false
     private var titleInset = titleHeight(window.frameMetrics)
-    private val top: Double get() = if (window.isFullscreen) 0.0 else titleInset
+    private val top: Double
+        get() = if (window.isFullscreen) 0.0 else if (windows) windowsTitleHeight else titleInset
     private var hits = HitMap()
+    private var cursor = CursorIcon.Default
     private val preview = scope.createDeadline { controls.scrub?.preview() }
     private val dismiss = scope
         .createDeadline {
@@ -76,6 +82,12 @@ internal class PlayerWindow(private val demo: Demo, scope: ComponentScope) : Ele
             .observeWindow(window) { event ->
                 when (event) {
                     case Keyboard(val key) -> keyboard(key)
+
+                    case FrameButtonChanged(val button, val hover, val pressed) -> {
+                        winTitle?.change(button, hover, pressed)
+                        wake()
+                    }
+
                     case Pointer(PointerEvent.Moved(val p)) -> moved(p.logicalPosition)
 
                     case Pointer(PointerEvent.Entered(val p)) -> {
@@ -100,12 +112,13 @@ internal class PlayerWindow(private val demo: Demo, scope: ComponentScope) : Ele
         click.cancel()
         pendingClick = false
         controls.scrub = None
+        controls.floating.finish(true)
         controls.down = None
         controls.notice = None
         controls.lastInput = MonotonicTimeSource.now()
         if (queue.index < 0L) controls.panel = Panel.Closed
         revealCurrent()
-        val title = if (queue.index < 0L) "Scoop Video" else fileTitle(queue.items[queue.index])
+        title = if (queue.index < 0L) "Scoop Video" else fileTitle(queue.items[queue.index])
         window.setTitle(title)
         return UiInvalidation.Layout
     }
@@ -126,15 +139,28 @@ internal class PlayerWindow(private val demo: Demo, scope: ComponentScope) : Ele
         val now = context.time
         val map = HitMap()
         val inset = top
-        val bar = controlBar(extent, controls.panel, controls.placement, inset)
+        val bar = controlBar(
+            extent,
+            controls.panel,
+            controls.placement,
+            inset,
+            controls.floating.anchor
+        )
         val state = queue.current.value?.playbackState ?: VideoPlaybackState.Paused
-        val opacity = if (bar != None && queue.error == None)
+        val opacity = if (bar != None && queue.error == None && winTitle?.active != Some(true))
             controls.opacity(now, state, bar!!, inset)
         else
             1.0
         context.children()
         context.place(area, Rect(0.0, 0.0, extent.width, extent.height))
-        if (inset > 0.0) {
+        val layout = if (windows && inset > 0.0 && extent.width >= 200.0 && extent.height >= inset)
+            Some(WindowsTitleLayout(extent, window.isMaximized ?: false))
+        else
+            None
+        if (layout != None) {
+            winTitle?.place(context, layout!!, opacity > 0.0)
+            map.add(Action.Ignore, Rect(0.0, 0.0, extent.width, inset))
+        } else if (!windows && inset > 0.0) {
             val region = caption ?:
                 scope.createWindowRegion(WindowRegionKind.Hit(WindowHitRole.Caption))
             caption = Some(region)
@@ -153,18 +179,32 @@ internal class PlayerWindow(private val demo: Demo, scope: ComponentScope) : Ele
                     inset
                 )
                     .draw(bar, opacity, drop.hover != None)
+                if (layout != None) winTitle?.draw(paint.canvas, art, title, layout!!, opacity)
             }
         context
             .onFrameComplete { result ->
                 if (result.submission == FrameSubmission.Accepted) {
                     hits = map
-                    val hidden = inset > 0.0 && opacity == 0.0
+                    updateCursor()
+                    val hidden = !windows && inset > 0.0 && opacity == 0.0
                     if (titleHidden != hidden) {
                         titleHidden = hidden
                         window.setPlayerTitleHidden(hidden)
                     }
                 }
             }
+    }
+
+    private fun updateCursor() {
+        val next = if (controls.down?.action == Some(Action.MoveBar))
+            CursorIcon.Grabbing
+        else if (controls.down == None && hits.at(controls.pointer).action == Action.MoveBar)
+            CursorIcon.Grab
+        else
+            CursorIcon.Default
+        if (next == cursor) return
+        window.setCursorIcon(next)
+        cursor = next
     }
 
     private fun wake() {
@@ -214,6 +254,16 @@ internal class PlayerWindow(private val demo: Demo, scope: ComponentScope) : Ele
             adjustVolume(lines * 0.05)
     }
 
+    private fun moveBar(target: Target, sample: DragSample) {
+        val size = window.metrics?.logicalSize ?: return
+        controls
+            .floating
+            .drag(
+                Size(size.width, size.height), controls.panel, top, target.bounds, sample.start,
+                sample.position
+            )
+    }
+
     private fun gesture(event: DragEvent) {
         if (!scope.isMounted) return
         wake()
@@ -236,6 +286,10 @@ internal class PlayerWindow(private val demo: Demo, scope: ComponentScope) : Ele
 
             case Moved(val sample) -> {
                 val target = controls.down ?: return
+                if (target.action == Action.MoveBar) {
+                    moveBar(target, sample)
+                    return
+                }
                 if (target.action == Action.Volume) setVolume(target.fraction(sample.position.x))
                 val active = controls.scrub ?: return
                 val next = target.fraction(sample.position.x)
@@ -248,7 +302,10 @@ internal class PlayerWindow(private val demo: Demo, scope: ComponentScope) : Ele
             case Ended(val sample) -> {
                 val target = controls.down ?: return
                 controls.down = None
-                if (target.action == Action.Seek) {
+                if (target.action == Action.MoveBar) {
+                    moveBar(target, sample)
+                    controls.floating.finish(false)
+                } else if (target.action == Action.Seek) {
                     preview.cancel()
                     val scrub = controls.scrub ?: return
                     controls.scrub = None
@@ -261,6 +318,7 @@ internal class PlayerWindow(private val demo: Demo, scope: ComponentScope) : Ele
 
             case Cancelled(_, _) -> {
                 controls.down = None
+                controls.floating.finish(true)
                 preview.cancel()
                 controls.scrub?.finish(true)
                 controls.scrub = None

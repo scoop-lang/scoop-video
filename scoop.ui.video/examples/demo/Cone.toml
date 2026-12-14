@@ -48,3 +48,7 @@ path = "tests"
 [[test.sources]]
 path = "tests-darwin"
 when = { os = "darwin" }
+
+[[test.sources]]
+path = "tests-windows"
+when = { os = "windows" }

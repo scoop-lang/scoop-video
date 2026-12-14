@@ -34,9 +34,10 @@ internal class PlayerDrawing(
         if (controls.panel != Panel.Closed) sidebar()
         when (controls.notice) {
             case Some(val message) -> {
+                val below = bar != None && bar!!.x < 182.0 && bar!!.y < top + 64.0
                 val r = Rect(
                     18.0,
-                    top + (if (controls.placement == Placement.Top) 108.0 else 18.0),
+                    if (below) bar!!.y + bar!!.height + 12.0 else top + 18.0,
                     156.0,
                     38.0
                 )
@@ -151,11 +152,19 @@ internal class PlayerDrawing(
     private fun transport(player: VideoController, r: Rect, opacity: Double) {
         val state = player.playbackState
         if (opacity <= 0.0) return
-        hits.add(Action.Ignore, r)
+        val floating = controls.placement == Placement.Floating
+        // Register the background first. Buttons and both sliders have priority.
+        hits.add(if (floating) Action.MoveBar else Action.Ignore, r)
         if (opacity < 1.0) canvas.saveBackdropLayer(opacity, bounds = Some(r))
         try {
-            art.glass(canvas, r, if (controls.placement == Placement.Floating) 16.0 else 0.0, 0.64)
+            art.glass(canvas, r, if (floating) 16.0 else 0.0, 0.64)
             val mid = r.x + r.width * 0.5
+            if (floating) {
+                val held = controls.down?.action == Some(Action.MoveBar)
+                val grip = centerBox(mid, r.y + 5.5, 38.0, 3.0)
+                val hot = held || grip.inset(-6.0).contains(controls.pointer)
+                canvas.round(grip, 1.5, white(if (hot) 0.74 else 0.32))
+            }
             val y = r.y + 29.0
             val compact = r.width < 432.0
             val spacing = if (compact) 38.0 else 52.0
@@ -254,7 +263,7 @@ internal class PlayerDrawing(
                 val target = controls.scrub?.fraction ?:
                     Target(action, track).fraction(controls.pointer.x)
                 val px = r.x + r.width * target
-                val py = if (controls.placement == Placement.Top) y + 46.0 else y - 86.0
+                val py = if (y - 99.0 < top) y + 46.0 else y - 86.0
                 val bubble = centerBox(px, py, 76.0, 26.0)
                 canvas.round(bubble, 7.0, Color(0.07, 0.08, 0.1, 0.91))
                 canvas.border(bubble, 7.0, white(0.21))

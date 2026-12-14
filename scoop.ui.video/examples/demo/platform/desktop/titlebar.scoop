@@ -1,8 +1,11 @@
 package scoop.examples.video
 
+import scoop.platform.system.*
 import scoop.window.*
 
-// Keep the system-provided frame on Windows and Linux.
-internal fun WindowAttributesBuilder.configureTitlebar() {}
+internal fun WindowAttributesBuilder.configureTitlebar() {
+    // Extended keeps DWM's buttons and their hit tests even when playback UI is hidden.
+    if (operatingSystem == OperatingSystem.Windows) frame = WindowFrame.Client
+}
 
 internal fun Window.setPlayerTitleHidden(hidden: Boolean) {}

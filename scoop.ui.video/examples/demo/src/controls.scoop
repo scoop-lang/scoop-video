@@ -15,7 +15,7 @@ internal enum Placement {
 }
 
 internal enum Action {
-    Background, Ignore, Open, Add, Play, Back, Forward, Mute, Volume, Seek, Time, Fullscreen,
+    Background, Ignore, MoveBar, Open, Add, Play, Back, Forward, Mute, Volume, Seek, Time, Fullscreen,
     Show(Panel), Select(Long), Remove(Long), Step(Long), Loop(RepeatMode), Position(Placement),
     AutoHide, Pin
 }
@@ -56,6 +56,7 @@ internal class Controls {
     var notice: String? = None
     var firstRow = 0L
     var lastInput = MonotonicTimeSource.now()
+    val floating = FloatingPosition()
 
     // Native tracking regions can be re-entered without physical movement.
     private var lastMotion = pointer
@@ -97,13 +98,69 @@ internal fun scrollStart(first: Long, count: Long, visible: Long): Long {
     return if (end <= 0L || first < 0L) 0L else if (first > end) end else first
 }
 
-internal fun controlBar(size: Size, panel: Panel, placement: Placement, top: Double = 0.0): Rect? {
-    val available = if (panel == Panel.Closed) size.width else size.width - panelWidth
+private fun availableWidth(size: Size, panel: Panel): Double = if (panel == Panel.Closed)
+    size.width
+else
+    size.width - panelWidth
+
+// Store the fraction of the available travel, so a drawer or fullscreen change
+// can reflow the bar without losing its previous position.
+internal class FloatingPosition {
+    private var saved: Point? = None
+    private var preview: Point? = None
+    val anchor: Point? get() = if (preview != None) preview else saved
+
+    fun drag(size: Size, panel: Panel, top: Double, bar: Rect, start: Point, point: Point) {
+        val dx = point.x - start.x
+        val dy = point.y - start.y
+        if (preview == None && dx * dx + dy * dy < 9.0) return
+        val travel = barTravel(size, panel, top, bar.size)
+        preview = Some(
+            Point(
+                if (travel.width > 0.0) unit((bar.x + dx - travel.x) / travel.width) else 0.5,
+                if (travel.height > 0.0) unit((bar.y + dy - travel.y) / travel.height) else 0.5
+            )
+        )
+    }
+
+    fun finish(cancelled: Boolean) {
+        if (!cancelled && preview != None) saved = preview
+        preview = None
+    }
+}
+
+private fun barTravel(size: Size, panel: Panel, top: Double, bar: Size): Rect {
+    val margin = 8.0
+    return Rect(
+        margin, top + margin,
+        availableWidth(size, panel) - bar.width - 2.0 * margin,
+        size.height - top - bar.height - 2.0 * margin
+    )
+}
+
+internal fun controlBar(
+    size: Size,
+    panel: Panel,
+    placement: Placement,
+    top: Double = 0.0,
+    anchor: Point? = None
+): Rect? {
+    val available = availableWidth(size, panel)
     if (available < 364.0 || size.height - top < 120.0) return None
     val floating = placement == Placement.Floating
     val width = if (!floating) available else if (available > 556.0) 524.0 else available - 32.0
     val height = 90.0
-    val gap = if (floating) size.height * 0.11 else 0.0
-    val y = if (placement == Placement.Top) top else size.height - height - gap
-    return Some(Rect((available - width) / 2.0, y, width, height))
+    if (!floating)
+        return Some(
+            Rect(0.0, if (placement == Placement.Top) top else size.height - height, width, height)
+        )
+    val travel = barTravel(size, panel, top, Size(width, height))
+    val defaultY = unit((size.height * 0.89 - height - travel.y) / travel.height)
+    val position = anchor ?: Point(0.5, defaultY)
+    return Some(
+        Rect(
+            travel.x + position.x * travel.width, travel.y + position.y * travel.height, width,
+            height
+        )
+    )
 }

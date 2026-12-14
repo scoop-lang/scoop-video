@@ -16,7 +16,9 @@ scoop run --example demo --release -- scoop.ui.video/tests/data/video.mp4 scoop.
 
 Demo 采用 IINA 风格的双排浮动控制条。可多选、拖入或从命令行传入本地文件。按 `P` 打开播放列表，`S` 调整控制条位置、自动隐藏和循环模式。点击右端时间切换总时长与剩余时间，拖动进度条停留半秒可预览。
 
-播放时静置 2.5 秒后控件开始淡出。macOS 画面延伸到透明标题栏下，文件名和红黄绿按钮随控制条隐藏。移动指针或操作播放快捷键即可恢复。暂停、片尾、操作控件和打开侧栏时保持显示。Windows 和 Linux 使用系统标题栏。
+拖住悬浮面板顶部的短横条或面板空白处，可在窗口内自由移动。拖动时按 `Esc` 撤销。面板会避开标题栏和侧栏，切换全屏或缩放窗口后保持相对位置。选择顶部或底部停靠时，面板固定在对应边缘。
+
+播放时静置 2.5 秒后控件开始淡出。macOS 和 Windows 的画面都延伸到标题栏下，文件名和窗口按钮随控制条隐藏。移动指针或操作播放快捷键即可恢复。暂停、片尾、操作控件和打开侧栏时保持显示。Linux 使用系统标题栏。
 
 | 操作 | 快捷键 |
 | --- | --- |
@@ -60,6 +62,7 @@ FFMPEG=~/scoop/apps/ffmpeg-shared/current
 mkdir -p /c/tmp/ffmpeg-lib
 cp $FFMPEG/lib/lib{avcodec,avformat,avutil,swscale,swresample}.dll.a /c/tmp/ffmpeg-lib/
 sco run --example demo --release --library-path C:/tmp/ffmpeg-lib -- C:/tmp/01.mp4
+sco test --example demo --release --frozen --library-path C:/tmp/ffmpeg-lib
 sco test scoop.ui.video --release --library-path C:/tmp/ffmpeg-lib
 ~~~
 

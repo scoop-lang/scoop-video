@@ -1,0 +1,92 @@
+package scoop.examples.video
+
+import scoop.graphics.*
+import scoop.test.*
+import scoop.window.*
+import scoop.window.native.*
+
+@Test(useProcess = true)
+private class WindowsTitlebarTest {
+    @Test
+    fun nativeHitsFollowVisibleControls() {
+        val probe = WindowsFrameProbe()
+        Application().run(probe)
+        assertTrue(probe.completed)
+    }
+}
+
+private class WindowsFrameProbe : ApplicationHandler {
+    var completed = false
+
+    public override fun onEvent(application: ActiveApplication, event: ApplicationEvent) {
+        when (event) {
+            case Resumed -> {
+                val window = application
+                    .createWindow(
+                        windowAttributes {
+                            configureTitlebar()
+                            size = LogicalSize(640.0, 360.0)
+                            position = Some(DesktopPosition(80.0, 80.0))
+                            visible = false
+                        }
+                    )
+                val frame = window.frameMetrics!!
+                assertEquals(WindowFrame.Client, frame.frame)
+                val size = frame.metrics.logicalSize
+                val layout = WindowsTitleLayout(Size(size.width, size.height), false)
+                val close = layout.button(WindowSystemButton.Close)
+                publish(window, layout, true)
+                assertEquals(2L, hit(window, layout.caption)) // HTCAPTION
+                assertEquals(8L, hit(window, layout.button(WindowSystemButton.Minimize)))
+                assertEquals(9L, hit(window, layout.button(WindowSystemButton.Maximize)))
+                assertEquals(20L, hit(window, close)) // HTCLOSE
+                assertEquals(13L, hit(window, layout.resize(WindowResizeEdge.TopLeft)))
+                publish(window, layout, false)
+                assertEquals(1L, hit(window, close)) // HTCLIENT
+                assertEquals(1L, hit(window, layout.caption))
+                assertEquals(17L, hit(window, layout.resize(WindowResizeEdge.BottomRight)))
+                publish(window, layout, true)
+                assertEquals(20L, hit(window, close))
+                completed = true
+                application.requestExit()
+            }
+
+            else -> {}
+        }
+    }
+
+    private fun publish(window: Window, layout: WindowsTitleLayout, visible: Boolean) {
+        val regions = ArrayList<WindowHitRegion>()
+        for (role in windowsHitRoles) {
+            val r = layout.bounds(role, visible) ?: continue
+            val rect = LogicalRect(LogicalPosition(r.x, r.y), LogicalSize(r.width, r.height))
+            regions.add(WindowHitRegion(WindowRegion([rect]), role))
+        }
+        assertEquals(RequestStatus.Applied, window.setHitRegions(regions.toArray()))
+    }
+
+    // With a client frame the outer origin is the client origin in screen pixels.
+    // Query WM_NCHITTEST on this test window only, without moving the real mouse.
+    private fun hit(window: Window, rect: Rect): Long {
+        val origin = window.desktopPosition!!
+        val scale = window.metrics!!.scaleFactor
+        val x = (origin.x + (rect.x + rect.width / 2.0) * scale).toLong()
+        val y = (origin.y + (rect.y + rect.height / 2.0) * scale).toLong()
+        val position = y.and(65535L) * 65536L + x.and(65535L)
+        @Unsafe {
+            return window
+                .acquireNativeWindow()
+                .use { lease ->
+                    @Unsafe {
+                        when (lease.handle) {
+                            case Win32(val hwnd, _) ->
+                                return@use sendMessage(hwnd, 0x84, 0L, position)
+                        }
+                    }
+                }
+        }
+    }
+}
+
+@Extern(name = "SendMessageW")
+private fun sendMessage(window: Ptr<Unit>, message: Int, wParam: Long, lParam: Long): Long
