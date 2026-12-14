@@ -1,0 +1,284 @@
+package scoop.examples.video
+
+import scoop.collections.*
+import scoop.platform.concurrent.Thread
+import scoop.platform.fs.*
+import scoop.text.*
+import scoop.time.Duration
+import scoop.ui.ComponentScope
+import scoop.ui.state
+import scoop.video.ass.*
+import scoop.video.srt.*
+import scoop.video.tracks.*
+
+internal fun extension(path: Path): String {
+    val name = fileTitle(path)
+    return name.substring(name.lastIndexOf('.') + 1L).lowercaseAscii()
+}
+
+internal fun isSubtitle(path: Path): Boolean = when (extension(path)) {
+    case "srt" -> true
+    case "ass" -> true
+    case "ssa" -> true
+    else -> false
+}
+
+private fun stem(path: Path): String {
+    val name = fileTitle(path).lowercaseAscii()
+    val dot = name.lastIndexOf('.')
+    return if (dot <= 0L) name else name.substring(0L, dot)
+}
+
+internal fun matchesVideo(video: Path, subtitle: Path): Boolean {
+    val name = stem(video)
+    val candidate = stem(subtitle)
+    return candidate == name || candidate.startsWith(name + ".")
+}
+
+internal struct Caption(
+    val start: Duration,
+    val end: Duration,
+    val text: String,
+    val style: AssStyle = AssStyle(),
+    val layer: Int = 0
+)
+
+private fun caption(cue: AssCue): Caption = Caption(
+    cue.start,
+    cue.end,
+    cue.text,
+    cue.style,
+    cue.layer
+)
+
+// A seek can land in the middle of several overlapping dialogues. The running
+// maximum end lets us stop looking back without assuming disjoint cues.
+internal class CaptionTrack(
+    val label: String,
+    entries: List<Caption>,
+    val preferred: Boolean = false
+) {
+    private val cues = entries.sortedBy { c -> c.start }
+    private val ends = ArrayList<Duration>()
+    init {
+        var latest = Duration.ZERO
+        for (cue in cues) {
+            if (cue.end > latest) latest = cue.end
+            ends.add(latest)
+        }
+    }
+    val empty: Boolean get() = cues.size == 0L
+    fun at(position: Duration): List<Caption> {
+        var lo = 0L
+        var hi = cues.size
+        while (lo < hi) {
+            val mid = lo + (hi - lo) / 2L
+            if (cues[mid].start <= position) lo = mid + 1L else hi = mid
+        }
+        var first = lo
+        while (first > 0L && ends[first - 1L] > position)
+            first -= 1L
+        val visible = ArrayList<Caption>()
+        for (i in first..<lo)
+            if (position < cues[i].end) visible.add(cues[i])
+        return if (visible.size > 1L) visible.sortedBy { c -> c.layer } else visible
+    }
+}
+
+internal fun externalTrack(path: Path): CaptionTrack {
+    val info = path.metadata()
+    if (info.kind != FileKind.Regular || info.size > 32L * 1024L * 1024L)
+        throw IllegalArgumentException(Some("字幕需要是 32 MB 以内的文本文件"))
+    val contents = path.readText()
+    val captions = ArrayList<Caption>()
+    if (extension(path) == "srt") {
+        for (cue in parseSrt(contents)) {
+            val text = srtPlainText(cue.text)
+            if (text.isNotBlank()) captions.add(Caption(cue.start, cue.end, text))
+        }
+    } else {
+        for (cue in parseAss(contents))
+            captions.add(caption(cue))
+    }
+    return CaptionTrack(fileTitle(path), captions)
+}
+
+internal fun embeddedTrack(track: SubtitleTrack): CaptionTrack {
+    val script = AssScript(track.header)
+    val captions = ArrayList<Caption>()
+    for (packet in track.packets) {
+        if (track.codec == SubtitleCodec.Ass) {
+            val cue = script.packet(packet.start, packet.end, packet.text) ?: continue
+            captions.add(caption(cue))
+        } else {
+            val text = if (track.codec == SubtitleCodec.SubRip)
+                srtPlainText(packet.text)
+            else
+                packet.text
+            if (text.isNotBlank()) captions.add(Caption(packet.start, packet.end, text))
+        }
+    }
+    val kind = when (track.codec) {
+        case Ass -> "ASS"
+        case SubRip -> "SRT"
+        case MovText -> "tx3g"
+    }
+    val name = if (track.title.isNotBlank()) track.title else track.language
+    val suffix = if (name.isBlank() || name == "und") "" else " · " + name
+    return CaptionTrack(f"内嵌 ${track.index} · ${kind}${suffix}", captions, track.isDefault)
+}
+
+internal class SubtitleSelection(val files: Array<Path> = []) {
+    val tracks = ArrayList<CaptionTrack>()
+    private val index = state(-1L)
+    val selected: Long get() = index.value
+    private var chosen = false
+    private var previous = 0L
+    var loading = true
+    var problem: String? = None
+    val current: CaptionTrack? get() = if (selected < 0L) None else Some(tracks[selected])
+
+    fun add(batch: List<CaptionTrack>) {
+        val auto = !chosen && tracks.size == 0L
+        for (track in batch) {
+            if (track.empty) continue
+            tracks.add(track)
+            if (auto && (selected < 0L || track.preferred)) index.value = tracks.size - 1L
+        }
+    }
+
+    fun select(index: Long) {
+        if (index < -1L || index >= tracks.size) return
+        chosen = true
+        this.index.value = index
+        if (index >= 0L) previous = index
+    }
+
+    fun toggle() {
+        if (selected >= 0L) {
+            previous = selected
+            select(-1L)
+        } else
+            select(previous)
+    }
+}
+
+internal fun sidecars(video: Path): List<Path> {
+    val parent = video.parent ?: Path.fromString(".")
+    val directory = if (parent.display() == "") Path.fromString(".") else parent
+    val matches = ArrayList<Path>()
+    directory
+        .entries()
+        .use { files ->
+            for (entry in files)
+                if (isSubtitle(entry.path) && matchesVideo(video, entry.path))
+                    matches.add(entry.path)
+        }
+    return matches
+        .sortedBy { path -> fileTitle(path) }
+        .sortedBy { path -> if (stem(path) == stem(video)) 0 else 1 }
+}
+
+// Only the UI thread changes a selection. Publish small sidecars before
+// starting the potentially much longer container scan.
+internal class SubtitleLoader(private val scope: ComponentScope) {
+    private var selection: SubtitleSelection? = None
+    private var stop = AtomicBoolean(false)
+    private val workers = ArrayList<Thread>()
+    init {
+        scope
+            .onDispose {
+                stop.store(true)
+                for (worker in workers)
+                    worker.join()
+            }
+    }
+
+    fun update(queue: PlaybackQueue) {
+        val next = queue.subtitles.value
+        when (selection) {
+            case Some(val active) -> if (active === next) return
+            case None -> {}
+        }
+        selection = Some(next)
+        stop.store(true)
+        var i = workers.size
+        while (i > 0L) {
+            i -= 1L
+            if (workers[i].isFinished) workers.removeAt(i).join()
+        }
+        val source = queue.current.value?.source ?: return
+        val proxy = scope.application.proxy()
+        val cancelled = AtomicBoolean(false)
+        stop = cancelled
+        val worker = Thread
+            .start {
+                load(source, next.files, cancelled) { tracks, message, done ->
+                    if (!cancelled.load())
+                        proxy
+                            .post { _ ->
+                                if (scope.isMounted && !cancelled.load())
+                                    scope
+                                        .dispatch {
+                                            next.add(tracks)
+                                            if (message != None) next.problem = message
+                                            next.loading = !done
+                                            scope.requestFrame()
+                                        }
+                            }
+                }
+            }
+        workers.add(worker)
+    }
+
+    private fun load(
+        source: Path,
+        explicit: Array<Path>,
+        cancelled: AtomicBoolean,
+        publish: (List<CaptionTrack>, String?, Boolean) -> Unit
+    ) {
+        val paths = ArrayList<Path>()
+        for (file in explicit)
+            paths.add(file.normalizeLexically())
+        try {
+            for (file in sidecars(source)) {
+                val path = file.normalizeLexically()
+                if (!paths.contains(path)) paths.add(path)
+            }
+        } catch (_: Exception) {
+            // Directory enumeration can be denied even for a readable movie.
+        }
+        val external = ArrayList<CaptionTrack>()
+        var issue: String? = None
+        for (path in paths) {
+            if (cancelled.load()) return
+            try {
+                val track = externalTrack(path)
+                if (track.empty)
+                    issue = Some("没有有效字幕 · " + fileTitle(path))
+                else
+                    external.add(track)
+            } catch (_: Exception) {
+                issue = Some("读取失败 · " + fileTitle(path))
+            }
+        }
+        val ext = extension(source)
+        val container = ext == "mp4" || ext == "m4v" || ext == "mkv" || ext == "mov"
+        publish(external, issue, !container)
+        if (!container || cancelled.load()) return
+        if (!subtitleTracksAvailable()) {
+            publish([], Some("内嵌字幕需要 FFmpeg 9"), true)
+            return
+        }
+        try {
+            val embedded = ArrayList<CaptionTrack>()
+            for (track in readSubtitleTracks(source) { cancelled.load() }) {
+                if (cancelled.load()) return
+                embedded.add(embeddedTrack(track))
+            }
+            publish(embedded, None, true)
+        } catch (_: Exception) {
+            publish([], Some("无法读取内嵌字幕"), true)
+        }
+    }
+}

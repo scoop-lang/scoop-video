@@ -53,6 +53,9 @@ jobs:
         uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: amd64
+      - if: runner.os == 'macOS'
+        name: Install FFmpeg for CPU decoding and subtitle tests
+        run: brew install ffmpeg
       - if: runner.os == 'Linux'
         name: Install FFmpeg, GTK and headless Wayland
         run: |
@@ -124,7 +127,7 @@ jobs:
         run: |
           flags=()
           if [[ -n "${FFMPEG_LIB:-}" ]]; then flags+=(--library-path "$FFMPEG_LIB"); fi
-          for filter in DecoderTest SynchronizationTest VideoControllerTest VideoOverlayTest cpuControllerAdvancesWithoutAWindow; do
+          for filter in scoop.video. DecoderTest SynchronizationTest VideoControllerTest VideoOverlayTest cpuControllerAdvancesWithoutAWindow; do
             "$DRIVER" test --workspace --release --frozen "${flags[@]}" --filter "$filter"
           done
           if [[ "$RUNNER_OS" == Windows ]]; then

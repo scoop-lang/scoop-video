@@ -24,6 +24,9 @@ config = "Bundle.toml"
 "scoop:scoop.ui" = "0.1.0"
 "scoop:scoop.ui.component" = "0.1.0"
 "scoop:scoop.ui.video" = { workspace = true }
+"scoop:scoop.video.srt" = { workspace = true }
+"scoop:scoop.video.ass" = { workspace = true }
+"scoop:scoop.video.tracks" = { workspace = true }
 "scoop:scoop.window" = "0.1.0"
 
 [test-dependencies]

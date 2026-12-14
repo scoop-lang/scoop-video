@@ -1,0 +1,149 @@
+package scoop.video.tracks
+
+import scoop.platform.fs.Path
+import scoop.platform.fs.withNativePath
+import scoop.time.Duration
+
+public enum SubtitleCodec {
+    SubRip, Ass, MovText
+}
+
+/** A timed UTF-8 payload, relative to the media origin, with an exclusive end. */
+public struct SubtitlePacket(val start: Duration, val end: Duration, val text: String)
+
+/** ASS/SSA tracks retain their script header and Matroska dialogue packet fields. */
+public struct SubtitleTrack(
+    val index: Int,
+    val codec: SubtitleCodec,
+    val language: String,
+    val title: String,
+    val isDefault: Boolean,
+    val header: String,
+    val packets: Array<SubtitlePacket>
+)
+
+@Extern(name = "sv_tracks_available")
+private fun available(): Boolean
+
+/** Whether the required FFmpeg libraries can be loaded. */
+public fun subtitleTracksAvailable(): Boolean {
+    @Unsafe {
+        return available()
+    }
+}
+
+/**
+ * Reads supported MP4/MKV text streams in one pass without decoding video.
+ * Run on a worker. Cancellation and a file with no supported tracks both
+ * return an empty array. Open and demux errors throw IllegalStateException.
+ */
+public fun readSubtitleTracks(path: Path, cancelled: () -> Boolean = { false }): Array<
+    SubtitleTrack
+> {
+    if (cancelled()) return []
+    @Unsafe {
+        val input = path
+            .withNativePath { name ->
+                @Unsafe {
+                    return@withNativePath open(name)
+                }
+            } ?:
+            throw IllegalStateException(Some("Could not open FFmpeg subtitle reader"))
+        try {
+            check(input)
+            val count = streamCount(input)
+            val tracks = ArrayList<SubtitleTrack>()
+            val packets = MutableArray<ArrayList<SubtitlePacket>?>(count.toLong()) { _ -> None }
+            for (i in 0..<count) {
+                val info = streamInfo(input, i)
+                val codec = when (info.codec) {
+                    case 1 -> SubtitleCodec.SubRip
+                    case 2 -> SubtitleCodec.Ass
+                    case 3 -> SubtitleCodec.MovText
+                    else -> continue
+                }
+                val header = if (info.length > 0 && info.header != None)
+                    String.fromUtf8Lossy(copyBytesFromPointer(info.header!!, info.length.toLong()))
+                else
+                    ""
+                tracks
+                    .add(
+                        SubtitleTrack(
+                            i, codec, String.fromCString(info.language!!),
+                            String.fromCString(info.title!!), info.selected != 0, header, []
+                        )
+                    )
+                packets[i.toLong()] = Some(ArrayList<SubtitlePacket>())
+            }
+            if (tracks.size == 0L) return []
+            while (!cancelled()) {
+                val sample = read(input)
+                if (sample.status <= 0) {
+                    check(input)
+                    return Array<SubtitleTrack>(tracks.size) { i ->
+                        val track = tracks[i]
+                        track.{packets: packets[track.index.toLong()]!!.toArray()}
+                    }
+                }
+                if (sample.status != 1 || sample.stream < 0 || sample.stream >= count) continue
+                val list = packets[sample.stream.toLong()] ?: continue
+                val text = String
+                    .fromUtf8Lossy(copyBytesFromPointer(sample.data!!, sample.length.toLong()))
+                list
+                    .add(
+                        SubtitlePacket(
+                            Duration.microseconds(sample.start),
+                            Duration.microseconds(sample.start + sample.duration), text
+                        )
+                    )
+            }
+            return []
+        } finally {
+            close(input)
+        }
+    }
+}
+
+@Unsafe
+private fun check(input: Ptr<Unit>) {
+    val message = error(input) ?: return
+    throw IllegalStateException(Some(String.fromCString(message)))
+}
+
+@CLayout
+private struct TrackInfo(
+    val codec: Int,
+    val selected: Int,
+    val language: Ptr<Byte>?,
+    val title: Ptr<Byte>?,
+    val header: Ptr<Byte>?,
+    val length: Int
+)
+
+@CLayout
+private struct Sample(
+    val status: Int,
+    val stream: Int,
+    val start: Long,
+    val duration: Long,
+    val data: Ptr<Byte>?,
+    val length: Int
+)
+
+@Extern(name = "sv_tracks_open")
+private fun open(path: Ptr<Byte>): Ptr<Unit>?
+
+@Extern(name = "sv_tracks_error")
+private fun error(input: Ptr<Unit>): Ptr<Byte>?
+
+@Extern(name = "sv_tracks_count")
+private fun streamCount(input: Ptr<Unit>): Int
+
+@Extern(name = "sv_tracks_info")
+private fun streamInfo(input: Ptr<Unit>, index: Int): TrackInfo
+
+@Extern(name = "sv_tracks_read")
+private fun read(input: Ptr<Unit>): Sample
+
+@Extern(name = "sv_tracks_close")
+private fun close(input: Ptr<Unit>)

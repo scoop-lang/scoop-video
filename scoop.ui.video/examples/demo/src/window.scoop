@@ -20,9 +20,11 @@ private fun titleHeight(frame: WindowFrameMetrics?): Double {
 
 internal class PlayerWindow(private val demo: Demo, scope: ComponentScope) : Element<Unit>(scope) {
     private val queue = demo.queue
+    private var displayed = queue.current.value
     private val window = scope.nativeWindow
     private val art = Artwork(scope)
     private val controls = Controls()
+    private val loader = SubtitleLoader(scope)
     private val area = scope.createArea()
     private var caption: WindowRegionHandle? = None
     private val windows = operatingSystem == OperatingSystem.Windows
@@ -34,6 +36,7 @@ internal class PlayerWindow(private val demo: Demo, scope: ComponentScope) : Ele
         get() = if (window.isFullscreen) 0.0 else if (windows) windowsTitleHeight else titleInset
     private var hits = HitMap()
     private var cursor = CursorIcon.Default
+    private var cursorVisible = true
     private val preview = scope.createDeadline { controls.scrub?.preview() }
     private val dismiss = scope
         .createDeadline {
@@ -73,6 +76,7 @@ internal class PlayerWindow(private val demo: Demo, scope: ComponentScope) : Ele
         )
 
     public override fun onMount() {
+        loader.update(queue)
         scope
             .observeFrameMetrics { metrics ->
                 titleInset = titleHeight(metrics)
@@ -91,10 +95,7 @@ internal class PlayerWindow(private val demo: Demo, scope: ComponentScope) : Ele
 
                     case Pointer(PointerEvent.Moved(val p)) -> moved(p.logicalPosition)
 
-                    case Pointer(PointerEvent.Entered(val p)) -> {
-                        controls.pointer = Point(p.logicalPosition.x, p.logicalPosition.y)
-                        scope.requestFrame()
-                    }
+                    case Pointer(PointerEvent.Entered(val p)) -> moved(p.logicalPosition)
 
                     case Pointer(PointerEvent.Left(_)) -> {
                         controls.pointer = Point(-1.0, -1.0)
@@ -108,7 +109,23 @@ internal class PlayerWindow(private val demo: Demo, scope: ComponentScope) : Ele
             }
     }
 
+    public override fun onUnmount() {
+        if (!cursorVisible && window.state == WindowState.Open) window.setCursorVisible(true)
+    }
+
     public override fun update(): UiInvalidation {
+        loader.update(queue)
+        // Mounting or changing the subtitle layer must not interrupt a scrub.
+        val next = queue.current.value
+        when ((displayed, next)) {
+            case(Some(val before), Some(val after)) -> {
+                if (before === after) return UiInvalidation.Layout
+            }
+
+            else -> {}
+        }
+        displayed = next
+        controls.firstSubtitle = 0L
         preview.cancel()
         click.cancel()
         pendingClick = false
@@ -152,6 +169,10 @@ internal class PlayerWindow(private val demo: Demo, scope: ComponentScope) : Ele
             controls.opacity(now, state, bar!!, inset)
         else
             1.0
+        val visible = opacity > 0.0
+        demo.captions.bar = if (visible) bar else None
+        demo.captions.titleInset = if (visible) inset else 0.0
+        demo.captions.rightInset = if (controls.panel == Panel.Closed) 0.0 else panelWidth
         context.children()
         context.place(area, Rect(0.0, 0.0, extent.width, extent.height))
         val layout = if (windows && inset > 0.0 && extent.width >= 200.0 && extent.height >= inset)
@@ -159,7 +180,7 @@ internal class PlayerWindow(private val demo: Demo, scope: ComponentScope) : Ele
         else
             None
         if (layout != None) {
-            winTitle?.place(context, layout!!, opacity > 0.0)
+            winTitle?.place(context, layout!!, visible)
             map.add(Action.Ignore, Rect(0.0, 0.0, extent.width, inset))
         } else if (!windows && inset > 0.0) {
             val region = caption ?:
@@ -186,8 +207,8 @@ internal class PlayerWindow(private val demo: Demo, scope: ComponentScope) : Ele
             .onFrameComplete { result ->
                 if (result.submission == FrameSubmission.Accepted) {
                     hits = map
-                    updateCursor()
-                    val hidden = !windows && inset > 0.0 && opacity == 0.0
+                    updateCursor(visible)
+                    val hidden = !windows && inset > 0.0 && !visible
                     if (titleHidden != hidden) {
                         titleHidden = hidden
                         window.setPlayerTitleHidden(hidden)
@@ -196,7 +217,11 @@ internal class PlayerWindow(private val demo: Demo, scope: ComponentScope) : Ele
             }
     }
 
-    private fun updateCursor() {
+    private fun updateCursor(visible: Boolean) {
+        if (cursorVisible != visible) {
+            window.setCursorVisible(visible)
+            cursorVisible = visible
+        }
         val next = if (controls.down?.action == Some(Action.MoveBar))
             CursorIcon.Grabbing
         else if (controls.down == None && hits.at(controls.pointer).action == Action.MoveBar)
@@ -242,13 +267,20 @@ internal class PlayerWindow(private val demo: Demo, scope: ComponentScope) : Ele
         }
         if (lines == 0.0 || drag.isDragging) return
         if (controls.panel != Panel.Closed && point.x >= size.width - panelWidth) {
-            if (controls.panel == Panel.Playlist) {
+            if (controls.panel == Panel.Playlist || controls.panel == Panel.Subtitles) {
                 scrollRemainder -= lines
                 val rows = scrollRemainder.toLong()
                 scrollRemainder -= rows.toDouble()
                 val visible = visibleRows(size.height - top)
-                val start = scrollStart(controls.firstRow, queue.items.size, visible)
-                controls.firstRow = scrollStart(start + rows, queue.items.size, visible)
+                if (controls.panel == Panel.Playlist) {
+                    val start = scrollStart(controls.firstRow, queue.items.size, visible)
+                    controls.firstRow = scrollStart(start + rows, queue.items.size, visible)
+                } else {
+                    controls.firstSubtitle = scrollStart(
+                        controls.firstSubtitle + rows,
+                        queue.subtitles.value.tracks.size, visibleRows(size.height - top - 80.0)
+                    )
+                }
                 wake()
             }
         } else
@@ -365,6 +397,9 @@ internal class PlayerWindow(private val demo: Demo, scope: ComponentScope) : Ele
                     case Named(NamedKey.Space) -> activate(Action.Play)
                     case Character("m") -> activate(Action.Mute)
                     case Character("f") -> activate(Action.Fullscreen)
+                    case Character("c") -> activate(Action.Show(Panel.Subtitles))
+                    case Character("v") -> activate(Action.ToggleSubtitle)
+                    case Character("j") -> activate(Action.NextSubtitle)
                     case Character("p") -> activate(Action.Show(Panel.Playlist))
                     case Character("s") -> activate(Action.Show(Panel.Settings))
                     case Character("o") -> activate(Action.Open)
@@ -414,6 +449,27 @@ internal class PlayerWindow(private val demo: Demo, scope: ComponentScope) : Ele
 
             case Open -> demo.open(false) { message -> show(message) }
             case Add -> demo.open(true) { message -> show(message) }
+            case OpenSubtitle -> demo.open(false, true) { message -> show(message) }
+            case Subtitle(val index) -> queue.subtitles.value.select(index)
+
+            case ToggleSubtitle -> {
+                val subtitles = queue.subtitles.value
+                if (subtitles.tracks.size == 0L) {
+                    if (queue.index >= 0L) controls.panel = Panel.Subtitles
+                } else {
+                    subtitles.toggle()
+                    show(if (subtitles.selected >= 0L) "已显示字幕" else "已关闭字幕")
+                }
+            }
+
+            case NextSubtitle -> {
+                val subtitles = queue.subtitles.value
+                if (subtitles.tracks.size > 0L) {
+                    subtitles.select((subtitles.selected + 1L) % subtitles.tracks.size)
+                    show(f"字幕  ${subtitles.selected + 1L} / ${subtitles.tracks.size}")
+                }
+            }
+
             case Fullscreen -> toggleFullscreen()
 
             case Show(val panel) -> {

@@ -1,0 +1,46 @@
+schema = 1
+
+[cone]
+group = { workspace = true }
+name = "scoop.video.tracks"
+version = { workspace = true }
+kind = "library"
+
+[dependencies]
+"scoop:scoop.core" = "0.1.0"
+"scoop:scoop.std" = "0.1.0"
+"scoop:scoop.platform" = "0.1.0"
+
+[test-dependencies]
+"scoop:scoop.test" = "0.1.0"
+
+[native]
+c_flags = ["-Wmost", "-Wextra", "-Werror"]
+include = [
+    { path = "../scoop.ui.video/third_party/ffmpeg/include", when = { os = ["windows", "darwin"] } },
+    { path = "../scoop.ui.video/native/ffmpeg/darwin", when = { os = "darwin" } },
+]
+
+[[native.sources]]
+path = "native/tracks.c"
+
+[[native.libraries]]
+name = "avformat"
+kind = "dynamic"
+when = { os = ["windows", "linux"] }
+[[native.libraries]]
+name = "avcodec"
+kind = "dynamic"
+when = { os = ["windows", "linux"] }
+[[native.libraries]]
+name = "avutil"
+kind = "dynamic"
+when = { os = ["windows", "linux"] }
+
+# Share the ABI headers in this checkout. The source package is self-contained.
+[[publish.files]]
+from = "../scoop.ui.video/third_party/ffmpeg"
+to = "third_party/ffmpeg"
+[[publish.files]]
+from = "../scoop.ui.video/native/ffmpeg/darwin"
+to = "native/darwin"

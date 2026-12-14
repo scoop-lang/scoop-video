@@ -2,7 +2,7 @@
 
 **scoop.ui.video** 是 macOS、Linux 和 Windows 的 Scoop UI 视频组件。视频解码、音频解码、同步策略和浮层均有公开接口。macOS 默认通过 AVFoundation 取得 NV12 IOSurface 和音轨 PCM，通过 Canvas / Metal 显示画面；Linux 默认通过 FFmpeg 解码，VA-API 画面以 dma-buf 纹理在 Canvas / GLES 上显示；Windows 默认通过 FFmpeg D3D12VA 在呈现画面的 D3D12 设备上解码，NV12 平面在 GPU 上复制为纹理，在 Canvas / D3D12 上显示。各平台都通过 scoop.audio 输出音频，也可接入自己的硬件后端或 CPU 软件解码器。
 
-系统视频后端的 GPU 路径面向本地、逐行、8-bit SDR、视频范围 BT.709；Linux 上其余画面由 libswscale 转成 RGBA 显示。软件示例用 FFmpeg 在 CPU 解码，libswscale / libswresample 提供 RGBA8 和 48 kHz 双声道 float32。测试覆盖 H.264、AAC 和 44.1 kHz 单声道 WAV。字幕解析、弹幕布局和多音轨选择由消费方实现。
+系统视频后端的 GPU 路径面向本地、逐行、8-bit SDR、视频范围 BT.709；Linux 上其余画面由 libswscale 转成 RGBA 显示。软件示例用 FFmpeg 在 CPU 解码，libswscale / libswresample 提供 RGBA8 和 48 kHz 双声道 float32。测试覆盖 H.264、AAC 和 44.1 kHz 单声道 WAV。Demo 用三个独立的格式库读取字幕，通过组件的 overlay 显示。字幕解析、排版和选轨都留在组件之外。
 
 ![Windows 11 上的 Scoop Video 播放器，顶部显示文件名和窗口按钮，底部悬浮双排播放控制条](docs/images/demo-windows-11.png)
 
@@ -10,7 +10,7 @@
 
 ## 运行与依赖
 
-以下命令从仓库根目录运行，CI 使用 Scoop `0.1.0-alpha.3`。Windows 请用[一键构建脚本](#windows)，Linux 请先[安装系统开发包](#linux)。在 macOS 图形会话中可直接运行示例。
+以下命令从仓库根目录运行，CI 使用 Scoop `0.1.0-alpha.3`。Windows 请用[一键构建脚本](#windows)，Linux 请先[安装系统开发包](#linux)。在 macOS 图形会话中可直接使用系统后端。播放系统不支持的编码、提取内嵌字幕和运行完整测试需要[安装 FFmpeg 9](#macos)。
 
 ~~~sh
 scoop run --example demo --release
@@ -18,7 +18,7 @@ scoop run --example demo --release -- scoop.ui.video/tests/data/video-audio.mp4
 scoop run --example demo --release -- scoop.ui.video/tests/data/video.mp4 scoop.ui.video/tests/data/video-audio.mp4
 ~~~
 
-Demo 采用 IINA 风格的双排浮动控制条。可多选、拖入或从命令行传入本地文件。按 `P` 打开播放列表，`S` 调整控制条位置、自动隐藏和循环模式。点击右端时间切换总时长与剩余时间，拖动进度条停留半秒可预览。
+Demo 采用 IINA 风格的双排浮动控制条。可多选、拖入或从命令行传入本地文件。按 `P` 打开播放列表，`C` 打开字幕面板，`S` 调整控制条位置、自动隐藏和循环模式。点击右端时间切换总时长与剩余时间，拖动进度条停留半秒可预览。
 
 拖住悬浮面板顶部的短横条或面板空白处，可在窗口内自由移动。拖动时按 `Esc` 撤销。面板会避开标题栏和侧栏，切换全屏或缩放窗口后保持相对位置。选择顶部或底部停靠时，面板固定在对应边缘。
 
@@ -28,11 +28,35 @@ Demo 采用 IINA 风格的双排浮动控制条。可多选、拖入或从命令
 | --- | --- |
 | 打开文件 | `⌘O` / `Ctrl+O` 或 `O` |
 | 播放、暂停、重播 | 空格 |
+| 字幕面板、显示或隐藏字幕、切换到下一轨 | `C`、`V`、`J` |
 | 跳转 5 秒、切换上一项或下一项 | 左右方向键、`Shift` + 左右方向键 |
 | 音量、静音 | 上下方向键或滚轮、`M` |
 | 全屏、退出 | `F` 或双击画面，`Esc` 优先关闭侧栏再退出全屏 |
 
 [交互设计与调研](docs/IINA-DEMO.md) · [Demo 源码](scoop.ui.video/examples/demo/src/main.scoop) · [打包 Demo](#打包-demo)
+
+### 字幕
+
+打开视频时，Demo 在后台查找同目录下的 UTF-8 字幕。比如 `film.mp4` 会匹配 `film.srt`、`film.zh-Hans.ass` 和 `film.en.ssa`。默认优先使用手动指定的文件，然后是同名字幕、带语言后缀的字幕，最后选择内嵌默认轨或第一条可用轨。可以把字幕直接拖到正在播放的窗口，或在字幕面板点「载入字幕…」。仅加载字幕会保留播放位置，字幕文件不会进入播放列表。
+
+~~~sh
+scoop run --example demo --release -- film.mp4 translations/zh.srt
+~~~
+
+支持 MP4 的 `mov_text`（tx3g）以及 MKV 中的 SubRip 和 ASS/SSA 文本轨。字幕面板显示轨道编号、格式和标题或语言。Demo 保留换行、重叠对白和常用 ASS 样式，包括对齐、主色、粗体、斜体与行首覆盖标签。复杂动画、矢量绘图、卡拉 OK 特效和内嵌字体尚未实现。暂不支持 SUB/IDX、WebVTT 和位图字幕。
+
+### macOS
+
+~~~sh
+brew install ffmpeg
+scoop run --example demo --release -- film.mp4
+scoop run --example demo --release -- --ffmpeg film.mp4
+scoop run --example demo --release -- --system scoop.ui.video/tests/data/video.mp4
+~~~
+
+Demo 默认先用 AVFoundation。视频轨无法解码、首帧前发生错误或 1.5 秒仍未交付画面时，自动改用 FFmpeg 的 CPU 音视频解码器。安装 FFmpeg 后，MKV 直接使用该后端。`--ffmpeg` 和 `--system` 只在首个参数位置生效，可分别固定软件后端和系统后端。
+
+FFmpeg 9 的动态库在运行时加载。查找路径为应用的 `Contents/Frameworks` 及 Homebrew 的 `/opt/homebrew/opt/ffmpeg/lib`（Apple Silicon）或 `/usr/local/opt/ffmpeg/lib`（Intel）。默认打包的应用不附带这些动态库。没有安装 FFmpeg 时，AVFoundation 和外挂 SRT、ASS、SSA 仍可用。
 
 ### Linux
 
@@ -186,6 +210,16 @@ class Movie(private val source: Path, scope: ComponentScope) : Component(scope) 
 
 [完整接口](scoop.ui.video/src/decoding.scoop) · [真实 FFmpeg 读者](scoop.ui.video/examples/software/src/readers.scoop) · [软件示例](scoop.ui.video/examples/software/README.md)
 
+组件默认后端不变。应用可通过 `ffmpegAvailable()` 检查运行库，并用现有工厂显式选择软件解码。Linux 和 Windows 上默认的系统解码器仍优先使用 GPU。
+
+~~~scoop
+val player = VideoController(
+    source,
+    videoDecoder = { context -> ffmpegVideoDecoder(context) },
+    audioDecoder = { path -> ffmpegAudioDecoder(path) }
+)
+~~~
+
 ## 同步策略
 
 syncPolicy(PlaybackSyncContext) 返回 PlaybackSyncDecision。上下文含墙钟候选时间、音频消费时间、视频帧时间、时长、运行 / 等待状态和丢帧数；决策指定媒体位置、是否推进、视频丢帧界限、音频追赶界限和独立的 audioAdvancing。
@@ -197,6 +231,14 @@ syncPolicy(PlaybackSyncContext) 返回 PlaybackSyncDecision。上下文含墙钟
 PCM 队列容量为 100 ms，UI 仅用 tryWrite，短写保留余部。时间空隙补静音，重叠样本裁去，EOF 后按已知视频时长补尾。consumedFrames 是混音器取走的位置；设备与显示器仍有延迟，策略可按应用需要调整。[音频合同](docs/audio.md) · [同步 API](scoop.ui.video/src/synchronization.scoop)
 
 ## 字幕、弹幕和多个浮层
+
+下列 Cone 均可独立使用，无需依赖 `scoop.ui.video`。时间区间包含起点、不含终点。[Demo 加载与选轨](scoop.ui.video/examples/demo/src/subtitles.scoop) 和 [绘制](scoop.ui.video/examples/demo/src/captions.scoop) 展示了如何将格式数据关联到播放快照。
+
+| 库 | 主要接口 |
+| --- | --- |
+| [scoop.video.srt](scoop.video.srt/src/srt.scoop) | `parseSrt(text)` 返回时间和原始文本，`srtPlainText(text)` 处理常见标签与转义 |
+| [scoop.video.ass](scoop.video.ass/src/ass.scoop) | `parseAss(text)` 解析 ASS/SSA 脚本，`AssScript(header).packet(start, end, text)` 解析 MKV 对白包 |
+| [scoop.video.tracks](scoop.video.tracks/src/tracks.scoop) | `readSubtitleTracks(path)` 用 libavformat 读取 MP4/MKV 的轨道元数据、脚本头和时间包，阻塞调用应放在后台线程 |
 
 VideoPlayerOptions.overlays 是按顺序叠加的 VideoOverlay 列表。每层可为 Canvas 回调或普通 UI View，分别配置 opacity 和 BlendMode。VideoOverlayContext 提供控制器、媒体快照、视口和等比缩放后的视频矩形。
 
@@ -223,7 +265,7 @@ public fun decoratedPlayer(player: VideoController, subtitles: View): View =
 | 成员 | 用途 |
 | --- | --- |
 | scoop.ui.video | 组件、解码接口、系统后端、同步和浮层 |
-| examples/demo | IINA 风格本地播放器、播放列表与快捷设置（macOS、Linux、Windows） |
+| examples/demo | IINA 风格本地播放器、字幕、播放列表与快捷设置（macOS、Linux、Windows） |
 | examples/ui | 4K60 采集、CSV 和单帧 Metal capture（macOS） |
 | examples/software | FFmpeg CPU 音视频解码与可选同步策略（macOS、Linux、Windows） |
 
@@ -245,7 +287,7 @@ scoop test --example software --release --ignored \
   --library-path /opt/homebrew/opt/ffmpeg/lib --macos-deployment-target 27.2
 ~~~
 
-旧安装用户使用开发 scoop，并添加上文的 sysroot、scoopc 和 linker 参数。普通窗口测试使用独立进程，设备用例显式选择。运行 sh scripts/make-audio-clips.sh 可重建小音频素材。
+旧安装用户使用开发 scoop，并添加上文的 sysroot、scoopc 和 linker 参数。普通窗口测试使用独立进程，设备用例显式选择。用 `sh scripts/make-audio-clips.sh` 重建音频素材，用 `sh scripts/make-subtitle-clips.sh` 重建带字幕轨的 MP4 和 MKV 测试片。
 
 2026-12-12 本机 macOS AArch64 release 验证覆盖系统音轨和 NV12、CPU 解码、慢解码、暂停 / 跳转 / 重播 / 换源、失步策略及多层混合，结果见[实现设计](docs/PLAYBACK-DESIGN.md)。原始日志保存在仓库外。
 
@@ -256,7 +298,7 @@ scoop test --example software --release --ignored \
 [CI](.github/workflows/ci.yml) 在 PR 和推送到 `main` 时运行。Linux x86-64、macOS ARM64 和 Windows x64 使用 Scoop `0.1.0-alpha.3`，检查格式，按 `Cone.lock` 检查组件、构建 release demo 并运行测试。
 
 - Linux 用 headless Weston 和 Mesa 运行组件及软件解码示例的常规测试，包括窗口播放和进度条交互。
-- macOS 和 Windows 运行不依赖 Metal 或 D3D12 设备的测试。Windows 还使用与仓库头文件匹配的 FFmpeg 9.0.2 运行软件解码测试。
+- macOS 和 Windows 运行字幕库和不依赖 Metal 或 D3D12 设备的解码测试。Windows 还使用与仓库头文件匹配的 FFmpeg 9.0.2 运行软件解码测试。
 - 真实音频输出设备用例保留为本地 `--ignored` 测试。
 
 CI 用 Scoop PM 生成源码包和索引，复用 `scoop-base-cones` 的脚本在本地模拟 S3 发布、重试和冲突。可以从 Actions 下载 `registry-candidate`。手动运行 [Release](.github/workflows/release.yml) 并输入形如 `scoop/scoop.ui.video/v0.1.0` 的标签，可为所选 Git ref 预演打包。预演不读取发布凭据，也不写入 R2。

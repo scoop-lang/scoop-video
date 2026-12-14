@@ -2,6 +2,7 @@ package scoop.examples.video
 
 import scoop.platform.env.arguments
 import scoop.platform.fs.Path
+import scoop.platform.time.MonotonicTimeSource
 import scoop.ui.*
 import scoop.ui.component.fileDialogController
 import scoop.ui.video.*
@@ -9,7 +10,14 @@ import scoop.window.*
 
 fun main() {
     val args = arguments()
-    val initial = Array<Path>(args.size - 1L) { i -> Path.fromOsString(args[i + 1L]) }
+    val option = if (args.size > 1L) args[1L].decodeUtf8Lossy() else ""
+    val backend = when (option) {
+        case "--ffmpeg" -> Backend.Ffmpeg
+        case "--system" -> Backend.System
+        else -> Backend.Auto
+    }
+    val offset = if (backend == Backend.Auto) 1L else 2L
+    val initial = Array<Path>(args.size - offset) { i -> Path.fromOsString(args[i + offset]) }
     val app = Application(
         applicationOptions {
             applicationId = Some("org.scoop.examples.video-demo")
@@ -31,7 +39,7 @@ fun main() {
                             )
                         }
                     )
-                host.attach(window, { scope -> Demo(initial, scope) })
+                host.attach(window, { scope -> Demo(initial, scope, backend) })
             }
 
             case Window(_, WindowEvent.CloseRequested) -> active.requestExit()
@@ -41,36 +49,66 @@ fun main() {
         .use { host -> app.run(host) }
 }
 
-internal class Demo(initial: Array<Path>, scope: ComponentScope) : Component(scope) {
-    val queue = PlaybackQueue(initial)
+internal class Demo(initial: Array<Path>, scope: ComponentScope, backend: Backend = Backend.Auto) :
+    Component(scope) {
+    val queue = PlaybackQueue(initial, backend)
+    val captions = CaptionPainter(scope)
     private val files = scope.fileDialogController()
 
-    fun open(append: Boolean, failed: (String) -> Unit) {
+    fun open(append: Boolean, subtitle: Boolean = false, failed: (String) -> Unit) {
+        val options = if (subtitle)
+            OpenFileOptions(
+                title = Some("载入字幕"),
+                types = FileTypes.Extensions(["srt", "ass", "ssa"])
+            )
+        else
+            OpenFileOptions()
+        val source = queue.current.value?.source
         files
             .openFiles(
                 DialogTarget.Owner(scope.nativeWindow),
                 { result ->
                     when (result) {
-                        case Accepted(val paths) -> queue.load(paths, append)
+                        case Accepted(val paths) -> {
+                            if (!subtitle || source == queue.current.value?.source)
+                                queue.load(paths, append)
+                        }
+
                         case Failed(val cause) -> failed(cause.message ?: "无法打开文件选择器")
                         case Cancelled(_) -> {}
                     }
                     scope.requestFrame()
-                }
+                }, options
             )
     }
 
     public override fun render(): View {
         val demo = this
+        val subtitle = queue.subtitles.value.current
         val children: Array<View> = when (queue.current.value) {
             case None -> []
             case Some(val player) ->
                 [
                     videoPlayer(player) {
                         showControls = false
+                        when (subtitle) {
+                            case Some(val track) ->
+                                overlays
+                                    .add(
+                                        videoOverlay(
+                                            { canvas, context ->
+                                                demo.captions.draw(canvas, context, track)
+                                            }
+                                        )
+                                    )
+                            case None -> {}
+                        }
+                        onFrame = { snapshot ->
+                            demo.queue.frame(player, snapshot, MonotonicTimeSource.now())
+                        }
                         onEnded = { demo.queue.ended(player) }
                         onError = { reason ->
-                            demo.queue.error = Some(reason)
+                            demo.queue.failed(player, reason)
                             demo.scope.requestFrame()
                         }
                     }

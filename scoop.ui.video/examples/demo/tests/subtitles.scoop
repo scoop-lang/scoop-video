@@ -1,0 +1,96 @@
+package scoop.examples.video
+
+import scoop.platform.fs.*
+import scoop.test.*
+import scoop.time.Duration
+import scoop.video.tracks.*
+
+@Test
+private class SubtitlesTest {
+    private fun at(ms: Long): Duration = Duration.milliseconds(ms)
+
+    @Test
+    fun lookupIncludesOverlapsAndHandlesBackwardSeek() {
+        val long = Caption(at(100L), at(600L), "long")
+        val first = Caption(at(200L), at(300L), "first")
+        val second = Caption(at(300L), at(400L), "second")
+        val track = CaptionTrack("test", [second, long, first])
+        assertEquals(0L, track.at(at(99L)).size)
+        assertEquals(1L, track.at(at(100L)).size)
+        assertEquals(2L, track.at(at(299L)).size)
+        assertEquals("second", track.at(at(300L))[1L].text)
+        assertEquals("long", track.at(at(500L))[0L].text)
+        assertEquals(0L, track.at(at(600L)).size)
+        assertEquals("first", track.at(at(200L))[1L].text)
+    }
+
+    @Test
+    fun loadingSubtitlesDoesNotRestartPlaybackOrPolluteThePlaylist() {
+        val media = Path.fromString("test.mp4")
+        val other = Path.fromString("next.mkv")
+        val first = Path.fromString("test.en.SRT")
+        val second = Path.fromString("other.ssa")
+        val queue = PlaybackQueue([first, media, other, Path.fromString("next.vtt")])
+        val player = queue.current.value!!
+        player.pause()
+        player.seek(at(456L))
+        assertEquals(2L, queue.items.size)
+        assertEquals(first, queue.subtitles.value.files[0L])
+        queue.load([second])
+        assertTrue(player === queue.current.value!!)
+        assertEquals(at(456L), player.position)
+        assertEquals(second, queue.subtitles.value.files[0L])
+        queue.load([Path.fromString("x.idx"), Path.fromString("x.sub")])
+        assertTrue(player === queue.current.value!!)
+        queue.select(1L)
+        assertEquals(0L, queue.subtitles.value.files.size)
+        queue.select(0L)
+        assertEquals(2L, queue.subtitles.value.files.size)
+    }
+
+    @Test
+    fun discoversExactAndLanguageSidecars() {
+        val directory = createTempDirectory()
+        try {
+            val movie = directory.resolve(Path.fromString("第1集.mp4"))
+            val exact = directory.resolve(Path.fromString("第1集.srt"))
+            val language = directory.resolve(Path.fromString("第1集.zh.ASS"))
+            exact.writeText("1\n00:00:00,100 --> 00:00:00,700\n<b>字幕</b>")
+            language.writeText("[Events]\nDialogue: 1,0:00:00.10,0:00:01.20,Default,,0,0,0,,甲,乙")
+            directory.resolve(Path.fromString("第1集2.srt")).writeText("unrelated")
+            directory.resolve(Path.fromString("第1集.vtt")).writeText("WEBVTT")
+            val paths = sidecars(movie)
+            assertEquals(2L, paths.size)
+            assertEquals(exact, paths[0L])
+            assertEquals("字幕", externalTrack(paths[0L]).at(at(350L))[0L].text)
+            assertEquals("甲,乙", externalTrack(paths[1L]).at(at(350L))[0L].text)
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun explicitSelectionSurvivesLateTrackDiscovery() {
+        val sub = CaptionTrack("SRT", [Caption(at(5L), at(200L), "Hi")])
+        val ass = embeddedTrack(
+            SubtitleTrack(
+                3, SubtitleCodec.Ass, "zho", "中文", true, "",
+                [SubtitlePacket(at(100L), at(500L), "0,2,Default,,0,0,0,,{\\an8}ABC\\N你好")]
+            )
+        )
+        assertEquals("ABC\n你好", ass.at(at(100L))[0L].text)
+        assertEquals(8, ass.at(at(100L))[0L].style.alignment)
+        val selection = SubtitleSelection()
+        selection.add([sub, ass])
+        assertEquals(1L, selection.selected)
+        selection.toggle()
+        selection.add([ass])
+        assertEquals(-1L, selection.selected)
+        selection.toggle()
+        assertEquals(1L, selection.selected)
+        val sidecar = SubtitleSelection()
+        sidecar.add([sub])
+        sidecar.add([ass])
+        assertEquals(0L, sidecar.selected)
+    }
+}

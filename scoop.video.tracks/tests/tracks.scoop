@@ -1,0 +1,62 @@
+package scoop.video.tracks
+
+import scoop.compiler.includeBytes
+import scoop.platform.fs.*
+import scoop.test.*
+import scoop.text.contains
+import scoop.time.Duration
+
+@Test
+private class SubtitleTrackTest {
+    private fun extract(name: String, bytes: Array<Byte>): Array<SubtitleTrack> {
+        val dir = createTempDirectory()
+        try {
+            val file = dir.resolve(Path.fromString(name))
+            file.writeAllBytes(bytes)
+            return readSubtitleTracks(file)
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun mp4ExcludesClearSamplesAndStyleBoxes() {
+        val tracks = extract("字幕.mp4", includeBytes("data/timed.mp4"))
+        assertEquals(1L, tracks.size)
+        val track = tracks[0L]
+        assertEquals(SubtitleCodec.MovText, track.codec)
+        assertEquals("zho", track.language)
+        assertEquals(2L, track.packets.size)
+        assertEquals("Hello\n字幕", track.packets[0L].text)
+        assertEquals(Duration.milliseconds(125L), track.packets[0L].start)
+        assertEquals(Duration.milliseconds(500L), track.packets[0L].end)
+        assertEquals(Duration.milliseconds(750L), track.packets[1L].start)
+    }
+
+    @Test
+    fun mkvPreservesHeaderMetadataAndInterleavedSamples() {
+        val tracks = extract("two tracks.mkv", includeBytes("data/timed.mkv"))
+        assertEquals(2L, tracks.size)
+        val sub = tracks[0L]
+        val ass = tracks[1L]
+        assertEquals(SubtitleCodec.SubRip, sub.codec)
+        assertEquals("eng", sub.language)
+        assertTrue(!sub.isDefault)
+        assertEquals(2L, sub.packets.size)
+        assertEquals("<i>Hello</i>\n字幕", sub.packets[0L].text)
+        assertEquals(SubtitleCodec.Ass, ass.codec)
+        assertEquals("中文", ass.title)
+        assertTrue(ass.isDefault)
+        assertTrue(ass.header.contains("Style: Main"))
+        assertEquals(1L, ass.packets.size)
+        assertEquals("0,2,Main,,0,0,0,,{\\an7}Hi, there\\N世界", ass.packets[0L].text)
+        assertEquals(Duration.milliseconds(900L), ass.packets[0L].end)
+    }
+
+    @Test
+    fun cancellationAndFailure() {
+        val path = Path.fromString("missing.mkv")
+        assertEquals(0L, readSubtitleTracks(path) { true }.size)
+        assertFailsWith<IllegalStateException> { readSubtitleTracks(path) }
+    }
+}

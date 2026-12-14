@@ -47,7 +47,7 @@ path = "platform/ffmpeg"
 when = { os = "linux", env = "gnu" }
 [[sources]]
 path = "platform/ffmpeg"
-when = { os = "windows" }
+when = { os = ["windows", "darwin"] }
 
 [native]
 objc_flags = ["-Wall", "-Wextra", "-Werror"]
@@ -56,8 +56,8 @@ c_flags = ["-Wmost", "-Wextra", "-Werror"]
 # Only the Windows source below uses C++. scoop.surface already requires it.
 cxx = true
 cxx_flags = ["-Wmost", "-Wextra", "-Werror"]
-# Linux uses the distribution's FFmpeg headers; Windows uses the bundled ones.
-include = [{ path = "third_party/ffmpeg/include", when = { os = "windows" } }]
+# Linux uses distribution headers, Windows and macOS target the FFmpeg 9 ABI.
+include = [{ path = "third_party/ffmpeg/include", when = { os = ["windows", "darwin"] } }]
 
 [[native.sources]]
 path = "native/darwin/player.m"
@@ -86,7 +86,7 @@ path = "native/ffmpeg/ffmpeg.c"
 when = { os = "linux", env = "gnu" }
 [[native.sources]]
 path = "native/ffmpeg/ffmpeg.c"
-when = { os = "windows" }
+when = { os = ["windows", "darwin"] }
 [[native.sources]]
 path = "native/windows/d3d12.cpp"
 when = { os = "windows" }

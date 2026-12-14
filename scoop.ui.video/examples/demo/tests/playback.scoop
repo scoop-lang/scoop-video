@@ -145,6 +145,24 @@ private class TransportTest {
     }
 
     @Test
+    fun pointerReentryWakesHiddenControlsOnlyAfterMotion() {
+        val ui = Controls()
+        val bar = controlBar(Size(960.0, 540.0), Panel.Closed, Placement.Floating)!!
+        val playing = VideoPlaybackState.Playing
+        val point = Point(300.0, 160.0)
+        ui.move(point, ui.lastInput)
+        val idle = ui.lastInput + Duration.seconds(3L)
+        assertEquals(0.0, ui.opacity(idle, playing, bar))
+        // A tracking area can be recreated under a stationary pointer.
+        ui.pointer = Point(-1.0, -1.0)
+        ui.move(point, idle)
+        assertEquals(0.0, ui.opacity(idle, playing, bar))
+        ui.pointer = Point(-1.0, -1.0)
+        ui.move(Point(1.0, 160.0), idle)
+        assertEquals(1.0, ui.opacity(idle, playing, bar))
+    }
+
+    @Test
     fun extendedTitlebarSharesTheIdleTimer() {
         val ui = Controls()
         val top = 32.0

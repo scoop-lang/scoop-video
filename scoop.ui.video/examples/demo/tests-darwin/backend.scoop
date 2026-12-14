@@ -1,0 +1,55 @@
+package scoop.examples.video
+
+import scoop.platform.fs.Path
+import scoop.platform.time.MonotonicTimeSource
+import scoop.test.*
+import scoop.time.Duration
+import scoop.ui.video.*
+
+@Test
+private class BackendTest {
+    @Test
+    fun stalledSystemOutputSwitchesOnlyOnceAndKeepsTheSession() {
+        val queue = PlaybackQueue([Path.fromString("no-pictures.mp4")])
+        val original = queue.current.value!!
+        original.pause()
+        original.muted = true
+        original.volume = 0.3
+        original.seek(Duration.seconds(25L))
+        val subtitles = queue.subtitles.value
+        val now = MonotonicTimeSource.now()
+        queue.frame(original, original.snapshot, now)
+        queue.frame(original, original.snapshot, now + Duration.seconds(1L))
+        assertTrue(original === queue.current.value!!)
+        queue.frame(original, original.snapshot, now + Duration.seconds(2L))
+        val software = queue.current.value!!
+        assertTrue(original !== software)
+        assertTrue(queue.usingFfmpeg)
+        assertTrue(software.muted)
+        assertEquals(0.3, software.volume)
+        assertTrue(subtitles === queue.subtitles.value)
+        queue.frame(software, software.snapshot, now)
+        assertEquals(Duration.seconds(25L), software.position)
+        assertEquals(VideoPlaybackState.Paused, software.playbackState)
+        queue.failed(original, "late")
+        assertEquals(None, queue.error)
+        queue.failed(software, "final")
+        assertEquals(Some("final"), queue.error)
+        assertTrue(software === queue.current.value!!)
+    }
+
+    @Test
+    fun aPictureDisarmsTheTimeoutAndExplicitBackendIsHonored() {
+        val path = Path.fromString("normal.mp4")
+        val queue = PlaybackQueue([path])
+        val player = queue.current.value!!
+        val now = MonotonicTimeSource.now()
+        queue.frame(player, player.snapshot.{videoPosition: Some(Duration.ZERO)}, now)
+        queue.frame(player, player.snapshot, now + Duration.seconds(3L))
+        assertTrue(player === queue.current.value!!)
+        assertTrue(PlaybackQueue([path], Backend.Ffmpeg).usingFfmpeg)
+        val fixed = PlaybackQueue([path], Backend.System)
+        fixed.failed(fixed.current.value!!, "no retry")
+        assertEquals(Some("no retry"), fixed.error)
+    }
+}

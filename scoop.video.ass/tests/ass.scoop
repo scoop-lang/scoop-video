@@ -1,0 +1,58 @@
+package scoop.video.ass
+
+import scoop.test.*
+import scoop.time.Duration
+
+@Test
+private class AssTest {
+    @Test
+    fun reorderedColumnsOverridesAndCommas() {
+        val cues = parseAss(
+            """
+[Script Info]
+Dialogue: ignored
+[V4+ Styles]
+Format: Name, Alignment, PrimaryColour, Bold, Italic
+Style: Main, 2, &H00443322, -1, 0
+[Events]
+Format: Style, Layer, Start, End, Text
+Comment: Main,0,0:00:00.00,0:00:01.00,abc
+Dialogue: Main,0,0:00:99.00,0:00:02.00,invalid
+Dialogue: Main,3,0:00:01.23,0:00:02.40,{\an8\i1}你好, world\Nline\h2
+"""
+        )
+        assertEquals(1L, cues.size)
+        val c = cues[0L]
+        assertEquals(Duration.milliseconds(1230L), c.start)
+        assertEquals(Duration.milliseconds(2400L), c.end)
+        assertEquals("你好, world\nline\u{a0}2", c.text)
+        assertEquals(3, c.layer)
+        assertEquals(AssStyle(8, 0x223344, true, true), c.style)
+    }
+
+    @Test
+    fun legacyAlignmentAndEmbeddedPackets() {
+        val script = AssScript(
+            """
+[V4 Styles]
+Format: Name, Alignment, PrimaryColour, Italic
+Style: Default, 6, 255, -1
+[Events]
+Format: Marked, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+Dialogue: Marked=0,0:00:00.00,0:00:03.00,Default,,0,0,0,,{p1}Hello
+Dialogue: Marked=0,0:00:01.00,0:00:03.00,Default,,0,0,0,,{\p1}m 0 0 l 1 1
+"""
+        )
+        assertEquals(1L, script.cues.size)
+        assertEquals(AssStyle(8, 0xff0000, false, true), script.cues[0L].style)
+        val packet = script
+            .packet(
+                Duration.ZERO, Duration.seconds(1L),
+                "5,2,Default,,0,0,0,,{\\1c&H00FF00&}one,two"
+            )!!
+        assertEquals("one,two", packet.text)
+        assertEquals(0x00ff00, packet.style.rgb)
+        assertEquals(2, packet.layer)
+        assertEquals(None, script.packet(Duration.ZERO, Duration.seconds(1L), "broken"))
+    }
+}

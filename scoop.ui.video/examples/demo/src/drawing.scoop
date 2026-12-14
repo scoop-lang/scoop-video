@@ -205,7 +205,11 @@ internal class PlayerDrawing(
                 right - 60.0,
                 y
             )
-            if (r.width >= 380.0) button(Action.Open, art.folder, right - 90.0, y)
+            button(
+                Action.Show(Panel.Subtitles), art.subtitles, right - 90.0, y,
+                active = controls.panel == Panel.Subtitles
+            )
+            if (r.width >= 472.0) button(Action.Open, art.folder, right - 120.0, y)
             timeline(player, r)
         } finally {
             if (opacity < 1.0) canvas.restore()

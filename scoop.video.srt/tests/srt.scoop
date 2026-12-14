@@ -1,0 +1,43 @@
+package scoop.video.srt
+
+import scoop.test.*
+import scoop.time.Duration
+
+@Test
+private class SrtTest {
+    @Test
+    fun bomNumbersCrlfMultilineAndOverlap() {
+        val cues = parseSrt(
+            "\u{feff}1\r\n00:01:02,345 --> 00:01:04,100 X1:0\r\n你好\r\n<i>World</i>\r\n\r\n00:01:03.2 --> 00:01:06.00\nSecond"
+        )
+        assertEquals(2L, cues.size)
+        assertEquals(Duration.milliseconds(62345L), cues[0L].start)
+        assertEquals(Duration.milliseconds(64100L), cues[0L].end)
+        assertEquals("你好\n<i>World</i>", cues[0L].text)
+        assertEquals("你好\nWorld", srtPlainText(cues[0L].text))
+        assertEquals(Duration.milliseconds(63200L), cues[1L].start)
+    }
+
+    @Test
+    fun badBlocksDoNotLoseLaterCaptions() {
+        val cues = parseSrt(
+            """
+00:00:65,000 --> 00:02:00,000
+bad seconds
+
+00,00,00,000 --> 00:00:04,000
+bad separators
+
+01:00:00,000 --> 00:00:04,000
+backwards
+
+00:00:00,000 --> 00:00:01,000
+
+00:00:03,000 --> 00:00:04,000
+<font color="red">3 &lt; 5</font><br/>a < b > c
+"""
+        )
+        assertEquals(1L, cues.size)
+        assertEquals("3 < 5\na < b > c", srtPlainText(cues[0L].text))
+    }
+}
