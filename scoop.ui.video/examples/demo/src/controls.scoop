@@ -1,0 +1,109 @@
+package scoop.examples.video
+
+import scoop.graphics.*
+import scoop.platform.time.MonotonicInstant
+import scoop.platform.time.MonotonicTimeSource
+import scoop.time.Duration
+import scoop.ui.video.VideoPlaybackState
+
+internal enum Panel {
+    Closed, Playlist, Settings
+}
+
+internal enum Placement {
+    Floating, Top, Bottom
+}
+
+internal enum Action {
+    Background, Ignore, Open, Add, Play, Back, Forward, Mute, Volume, Seek, Time, Fullscreen,
+    Show(Panel), Select(Long), Remove(Long), Step(Long), Loop(RepeatMode), Position(Placement),
+    AutoHide, Pin
+}
+
+internal struct Target(val action: Action, val bounds: Rect) {
+    // Both tracks include six extra points of hit area beyond the visible endpoints.
+    fun fraction(x: Double): Double = unit((x - bounds.x - 6.0) / (bounds.width - 12.0))
+}
+
+// Published after presentation, so a resize never changes the meaning of a pending click.
+internal class HitMap {
+    val targets = ArrayList<Target>()
+    fun add(action: Action, bounds: Rect): Target {
+        val target = Target(action, bounds)
+        targets.add(target)
+        return target
+    }
+
+    fun at(point: Point): Target {
+        var i = targets.size
+        while (i > 0L) {
+            i -= 1L
+            if (targets[i].bounds.contains(point)) return targets[i]
+        }
+        return Target(Action.Background, Rect(0.0, 0.0, 0.0, 0.0))
+    }
+}
+
+internal class Controls {
+    var panel = Panel.Closed
+    var placement = Placement.Floating
+    var autoHide = true
+    var pinned = false
+    var remaining = false
+    var pointer = Point(-1.0, -1.0)
+    var down: Target? = None
+    var scrub: Scrub? = None
+    var notice: String? = None
+    var firstRow = 0L
+    var lastInput = MonotonicTimeSource.now()
+
+    // Native tracking regions can be re-entered without physical movement.
+    private var lastMotion = pointer
+
+    fun move(point: Point, now: MonotonicInstant) {
+        pointer = point
+        val dx = point.x - lastMotion.x
+        val dy = point.y - lastMotion.y
+        if (dx * dx + dy * dy >= 4.0) {
+            lastMotion = point
+            lastInput = now
+        }
+    }
+
+    fun opacity(
+        now: MonotonicInstant,
+        state: VideoPlaybackState,
+        bar: Rect,
+        top: Double = 0.0
+    ): Double {
+        if (!autoHide || state != VideoPlaybackState.Playing) return 1.0
+        if (panel != Panel.Closed || down != None || bar.contains(pointer)) return 1.0
+        if (pointer.y >= 0.0 && pointer.y < top) return 1.0
+        return unit((2700.0 - (now - lastInput).inWholeMilliseconds.toDouble()) / 200.0)
+    }
+}
+
+internal val panelWidth = 296.0
+
+internal val rowHeight = 38.0
+
+internal fun visibleRows(height: Double): Long {
+    val rows = ((height - 102.0) / rowHeight).toLong()
+    return if (rows < 1L) 1L else rows
+}
+
+internal fun scrollStart(first: Long, count: Long, visible: Long): Long {
+    val end = count - visible
+    return if (end <= 0L || first < 0L) 0L else if (first > end) end else first
+}
+
+internal fun controlBar(size: Size, panel: Panel, placement: Placement, top: Double = 0.0): Rect? {
+    val available = if (panel == Panel.Closed) size.width else size.width - panelWidth
+    if (available < 364.0 || size.height - top < 120.0) return None
+    val floating = placement == Placement.Floating
+    val width = if (!floating) available else if (available > 556.0) 524.0 else available - 32.0
+    val height = 90.0
+    val gap = if (floating) size.height * 0.11 else 0.0
+    val y = if (placement == Placement.Top) top else size.height - height - gap
+    return Some(Rect((available - width) / 2.0, y, width, height))
+}

@@ -1,0 +1,30 @@
+package scoop.examples.video
+
+import scoop.window.*
+import scoop.window.native.*
+import scoop.window.platform.macos.*
+
+internal fun WindowAttributesBuilder.configureTitlebar() {
+    frame = WindowFrame.System(WindowContentMode.Extended)
+    macOSTitlebar { transparent = true }
+}
+
+// WindowButtons changes availability, so only borrow AppKit to change visibility.
+internal fun Window.setPlayerTitleHidden(hidden: Boolean) {
+    @Unsafe
+    {
+        acquireNativeWindow()
+            .use { lease ->
+                @Unsafe
+                {
+                    when (lease.handle) {
+                        case AppKit(val window, _) -> setButtonsHidden(window, if (hidden) 1 else 0)
+                    }
+                }
+            }
+    }
+    setMacOSTitlebar(TitlebarOptions(transparent = true, titleHidden = hidden))
+}
+
+@Extern(name = "scoop_video_demo_buttons_hidden")
+private fun setButtonsHidden(window: Ptr<Unit>, hidden: Int)

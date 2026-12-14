@@ -1,0 +1,8 @@
+package scoop.examples.video
+
+import scoop.window.*
+
+// Keep the system-provided frame on Windows and Linux.
+internal fun WindowAttributesBuilder.configureTitlebar() {}
+
+internal fun Window.setPlayerTitleHidden(hidden: Boolean) {}

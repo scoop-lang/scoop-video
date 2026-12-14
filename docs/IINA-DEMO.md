@@ -9,18 +9,26 @@
 | [IINA 官网播放窗口](https://iina.io/img/screenshot.png) | 窗口标题显示文件名，底部悬浮面板的上排左侧是音量，中间是传输控制，右侧是工具，下排是左右时间与细轨道 | 去掉原 demo 常驻工具栏和左下角播放块。使用原生深色窗口、等比黑底视频、双排半透明面板及竖向进度指示 |
 | [IINA 1.5 布局说明和截图](https://iina.io/blog/150-release/) | 边栏叠在画面上，布局可以在播放中调整，控制条有浮动和贴边位置 | 右侧播放列表和快捷设置互斥，面板打开时给控制条让出空间。提供位置、显隐、循环和窗口置顶设置 |
 | [IINA 功能清单](https://github.com/iina/iina/wiki/Feature-List) | 控制条自动隐藏，列表支持拖入文件、追加与循环 | 多路径参数、系统多选、文件拖放共用一个播放队列。保留片尾手动重播 |
-| [IINA 项目说明](https://github.com/iina/iina) 与 [Scoop 控制器](../scoop.ui.video/src/player.scoop) | IINA 使用 mpv，Scoop 已有自有的控制器、音画同步、视频呈现和原生窗口 | 只使用 Scoop 的公开接口，独立画图标和控件。解码、媒体格式和设备能力沿用现有后端 |
+| [IINA 项目说明](https://github.com/iina/iina) 与 [Scoop 控制器](../scoop.ui.video/src/player.scoop) | IINA 使用 mpv，Scoop 已提供控制器、音画同步、视频呈现和原生窗口 | 使用 Scoop 和 AppKit 的公开接口，独立绘制图标和控件。解码、媒体格式和设备能力沿用现有后端 |
 
 复刻范围是桌面本地视频的主窗口和常用交互。没有引入 IINA 的代码、图标或 mpv。网络流、插件、系统画中画、变速、音轨选择等另需后端或系统支持，不在界面放置无效按钮。设置和列表只保留到关闭窗口。
 
 ## 布局与行为
 
 - 空窗口显示 Scoop Video 标志、打开文件入口、快捷键和拖放提示。选择器取消保持原状态。打开失败时显示原因，可重新选文件，也能切到队列中的其他项。
-- 视频占满客户区，维持源比例。标题栏、全屏、最小化、缩放和窗口拖动交给系统。控制条默认悬浮在下方，窄窗口缩短轨道，侧栏不足以并排时优先展示侧栏。按钮与滑块使用同一份绘制和命中几何。
-- 播放中静置约 2.5 秒隐藏控制条。指针移动或键盘操作唤醒。悬停在控制条上、拖动、打开侧栏、暂停和片尾时保持可见。切换状态在画面上短暂反馈。点击右端时间切换总时长和剩余时长。
+- 视频占满客户区，维持源比例。macOS 将客户区延伸到透明标题栏下。Windows 和 Linux 维持标准系统边框。控制条默认悬浮在下方，窄窗口缩短轨道，侧栏不足以并排时优先展示侧栏。按钮与滑块使用同一份绘制和命中几何。
+- 播放中静置 2.5 秒后控制条淡出，200 ms 后完全隐藏。指针移动或操作快捷键唤醒。悬停在控制条或扩展标题栏上、拖动、打开侧栏、暂停和片尾时保持可见。切换状态在画面上短暂反馈。点击右端时间切换总时长和剩余时长。
 - 播放/暂停、前后跳转、静音和连续音量都操作当前控制器。时长未知时禁用时间轴。单击跳转，拖动先暂停、显示目标时间，停留 500 ms 后预览，释放后恢复原播放意图，取消则回到原位置。右端取片尾内的最后时刻，避免越过解码区间。
 - 打开文件和拖入画面替换队列并从第一项播放，列表中的加号追加且不打断当前项。支持选择、移除和滚动。顺序播放到最后一项时停留，单曲循环重播，列表循环回到首项。失败时等待用户决定，避免坏文件造成循环重试。
 - 快捷操作包括主修饰键 + O 打开、空格播放/暂停、左右跳转、上下调音量、M 静音、F 或双击画面全屏、P 列表、S 设置、Esc 优先关闭当前面板再退出全屏。
+
+## macOS 扩展标题栏与延时隐藏
+
+**可行。** 创建窗口时选择 `WindowFrame.System(WindowContentMode.Extended)` 和 `macOSTitlebar { transparent = true }`。Scoop Window 0.1.0 的 Darwin 后端分别映射到 AppKit 的 [fullSizeContentView](https://developer.apple.com/documentation/appkit/nswindow/stylemask-swift.struct/fullsizecontentview) 和 [titlebarAppearsTransparent](https://developer.apple.com/documentation/appkit/nswindow/titlebarappearstransparent)。窗口保留系统标题栏、阴影、缩放、最小化和全屏行为。
+
+1. **画面和输入。** 视频从窗口原点绘制。按 `frameMetrics.contentLayout` 的实际顶部偏移给贴顶控制条、侧栏和提示让位。顶部注册 `WindowHitRole.Caption`，隐藏后仍可拖动。显示时叠加一层透明度逐渐降低的阴影，便于在亮画面上阅读标题。全屏时移除顶部留白，窗口按钮由系统管理。
+2. **标题和红黄绿按钮。** [Scoop 平台适配](../scoop.ui.video/examples/demo/platform/darwin/titlebar.scoop) 通过 `setMacOSTitlebar` 切换 [titleVisibility](https://developer.apple.com/documentation/appkit/nswindow/titlevisibility-swift.property)，窗口名称始终保留当前文件名。Scoop 的 `WindowButtons` 控制按钮可用性。[demo 的 AppKit 桥接](../scoop.ui.video/examples/demo/native/darwin/titlebar.m) 在窗口线程短暂借用 `NSWindow`，用 [standardWindowButton](https://developer.apple.com/documentation/appkit/nswindow/standardwindowbutton(_:)) 取得三个按钮并设置 [isHidden](https://developer.apple.com/documentation/appkit/nsview/ishidden)。隐藏后按钮不接受点击。借用当次结束，不保存原生指针。
+3. **触发时机。** 标题、按钮与控制条共用一个闲置计时。仅在成功呈现的帧中、显隐发生变化时更新原生窗口。控制条淡出结束时隐藏原生控件，唤醒时立即恢复。关闭「播放时自动隐藏控件」可让它们常驻。欢迎页、打开失败和片尾均保留标题栏控件。
 
 ## 实现边界
 
@@ -31,10 +39,15 @@
 
 ## 验收
 
+用 `scoop run --example demo --release -- "/path/to/movie.mp4"` 打开一段超过 5 秒的本地视频。将指针移到画面中央，静置 3 秒后再移到窗口顶端。仓库里的短测试片会在隐藏计时结束前进入片尾，适合检查自动切片和重播。
+
+运行 `scoop test --example demo --release --frozen` 验证队列、拖动、闲置计时和点击区域。macOS 还会创建一个不显示在桌面上的原生窗口，检查扩展模式、隐藏和恢复时的系统按钮数量，以及客户区尺寸。
+
 | 场景 | 应观察到的结果 |
 | --- | --- |
 | 无参数启动、取消选择、错误路径、重新打开 | 有明确入口和失败原因，取消不清空，正常文件可以恢复 |
 | 播放、悬停、静置、暂停、结束 | 只显示一套控件，隐藏后不拦截画面，暂停与片尾可直接继续 |
+| macOS 窗口标题栏 | 播放时静置 3 秒仅剩视频，移回顶部或按播放快捷键时恢复标题和三个原生按钮。显隐期间画面尺寸不变，贴顶面板不遮挡标题。进入和退出全屏后仍可重复 |
 | 点击、快速拖动、停留、取消、拖到两端 | 目标时间有界，停留预览不会重复触发，释放或取消保留播放意图 |
 | 多文件、追加、移除、片尾、循环 | 标题和选中项与实际播放一致，音量与静音跨文件保留，移除末项回到欢迎页 |
 | 缩放、全屏、侧栏、快捷键 | 画面不拉伸，时间与按钮不互相覆盖，侧栏和控制条没有点击穿透 |

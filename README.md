@@ -11,9 +11,22 @@
 ~~~sh
 scoop run --example demo --release
 scoop run --example demo --release -- scoop.ui.video/tests/data/video-audio.mp4
+scoop run --example demo --release -- scoop.ui.video/tests/data/video.mp4 scoop.ui.video/tests/data/video-audio.mp4
 ~~~
 
-Demo 支持选文件、静音、暂停、继续、点击进度条跳转、拖动预览、片尾重播及错误提示。[Demo 源码](scoop.ui.video/examples/demo/src/main.scoop)
+Demo 采用 IINA 风格的双排浮动控制条。可多选、拖入或从命令行传入本地文件。按 `P` 打开播放列表，`S` 调整控制条位置、自动隐藏和循环模式。点击右端时间切换总时长与剩余时间，拖动进度条停留半秒可预览。
+
+播放时静置 2.5 秒后控件开始淡出。macOS 画面延伸到透明标题栏下，文件名和红黄绿按钮随控制条隐藏。移动指针或操作播放快捷键即可恢复。暂停、片尾、操作控件和打开侧栏时保持显示。Windows 和 Linux 使用系统标题栏。
+
+| 操作 | 快捷键 |
+| --- | --- |
+| 打开文件 | `⌘O` / `Ctrl+O` 或 `O` |
+| 播放、暂停、重播 | 空格 |
+| 跳转 5 秒、切换上一项或下一项 | 左右方向键、`Shift` + 左右方向键 |
+| 音量、静音 | 上下方向键或滚轮、`M` |
+| 全屏、退出 | `F` 或双击画面，`Esc` 优先关闭侧栏再退出全屏 |
+
+[交互设计与调研](docs/IINA-DEMO.md) · [Demo 源码](scoop.ui.video/examples/demo/src/main.scoop)
 
 ### Linux
 
@@ -159,12 +172,13 @@ public fun decoratedPlayer(player: VideoController, subtitles: View): View =
 | 成员 | 用途 |
 | --- | --- |
 | scoop.ui.video | 组件、解码接口、系统后端、同步和浮层 |
-| examples/demo | 系统解码、文件选择和控件（macOS、Linux、Windows） |
+| examples/demo | IINA 风格本地播放器、播放列表与快捷设置（macOS、Linux、Windows） |
 | examples/ui | 4K60 采集、CSV 和单帧 Metal capture（macOS） |
 | examples/software | FFmpeg CPU 音视频解码与可选同步策略（macOS、Linux、Windows） |
 
 ~~~sh
 scoop build --workspace --release
+scoop test --example demo --release --frozen
 scoop test --workspace --release
 scoop test --workspace --release --ignored
 ~~~

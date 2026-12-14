@@ -1,0 +1,50 @@
+package scoop.examples.video
+
+import scoop.test.*
+import scoop.window.*
+
+// Test the actual AppKit buttons without a GPU, screen capture or an input device.
+@Test(useProcess = true)
+private class NativeTitlebarTest {
+    @Test
+    fun hidingAndRestoringKeepsExtendedContent() {
+        val probe = TitlebarProbe()
+        Application().run(probe)
+        assertTrue(probe.completed)
+    }
+}
+
+private class TitlebarProbe : ApplicationHandler {
+    var completed = false
+
+    public override fun onEvent(application: ActiveApplication, event: ApplicationEvent) {
+        when (event) {
+            case Resumed -> {
+                val window = application
+                    .createWindow(
+                        windowAttributes {
+                            configureTitlebar()
+                            visible = false
+                        }
+                    )
+                val initial = window.frameMetrics!!
+                assertEquals(WindowFrame.System(WindowContentMode.Extended), initial.frame)
+                assertTrue(initial.contentLayout!!.origin.y > 0.0)
+                assertEquals(3L, initial.systemButtons.size)
+                window.setPlayerTitleHidden(true)
+                val hidden = window.frameMetrics!!
+                assertEquals(0L, hidden.systemButtons.size)
+                assertEquals(initial.metrics.logicalSize, hidden.metrics.logicalSize)
+                window.setPlayerTitleHidden(false)
+                val restored = window.frameMetrics!!
+                assertEquals(3L, restored.systemButtons.size)
+                assertEquals(initial.frame, restored.frame)
+                assertEquals(initial.contentLayout, restored.contentLayout)
+                completed = true
+                application.requestExit()
+            }
+
+            else -> {}
+        }
+    }
+}

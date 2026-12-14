@@ -1,0 +1,225 @@
+package scoop.examples.video
+
+import scoop.graphics.*
+import scoop.graphics.text.TextAlignment
+import scoop.platform.system.*
+
+internal fun PlayerDrawing.sidebar() {
+    val left = size.width - panelWidth
+    val bounds = Rect(left, 0.0, panelWidth, size.height)
+    hits.add(Action.Ignore, bounds)
+    art.glass(canvas, bounds, 0.0, 0.78)
+    canvas.round(centerBox(left + 26.0, top + 27.0, 30.0, 30.0), 15.0, white(0.1))
+    button(Action.Show(Panel.Closed), art.collapse, left + 26.0, top + 27.0, 16.0)
+    val list = controls.panel == Panel.Playlist
+    canvas.round(Rect(left + 78.0, top + 10.0, 204.0, 34.0), 17.0, white(0.09))
+    tab(Panel.Playlist, "播放列表", left + 80.0, list)
+    tab(Panel.Settings, "快捷设置", left + 180.0, !list)
+    if (list) playlist(left) else settings(left)
+}
+
+private fun PlayerDrawing.tab(panel: Panel, name: String, x: Double, selected: Boolean) {
+    val r = Rect(x, top + 12.0, 100.0, 30.0)
+    val hover = hot(Action.Show(panel), r)
+    if (selected || hover) canvas.round(r, 15.0, white(if (selected) 0.17 else 0.07))
+    canvas
+        .icon(
+            if (panel == Panel.Playlist) art.playlist else art.settings,
+            x + 19.0,
+            top + 27.0,
+            16.0
+        )
+    art
+        .text(
+            canvas,
+            name,
+            Rect(x + 31.0, top + 12.0, 60.0, 30.0),
+            12.0,
+            600,
+            if (selected) ink else secondary
+        )
+}
+
+private fun PlayerDrawing.playlist(left: Double) {
+    val rows = visibleRows(size.height - top)
+    val count = queue.items.size
+    val length = queue.current.value?.duration ?: None
+    val first = scrollStart(controls.firstRow, count, rows)
+    val right = size.width
+    val bottom = size.height - 46.0
+    canvas.drawRect(Rect(left, top + 54.0, panelWidth, 1.0), Paint(white(0.11)))
+    for (row in 0L..<rows) {
+        val i = first + row
+        if (i >= count) break
+        val y = top + 56.0 + row.toDouble() * rowHeight
+        val bounds = Rect(left + 6.0, y, panelWidth - 12.0, rowHeight)
+        val selected = queue.index == i
+        val hover = hot(Action.Select(i), bounds)
+        if (hover || selected)
+            canvas
+                .round(
+                    bounds.inset(1.0), 8.0,
+                    if (selected) Color(0.1, 0.43, 0.96, 0.78) else white(0.1)
+                )
+        if (selected)
+            canvas.icon(art.play, left + 24.0, y + 19.0, 12.0)
+        else
+            art
+                .text(
+                    canvas,
+                    (i + 1L).toString(),
+                    Rect(left + 8.0, y, 32.0, rowHeight),
+                    12.0,
+                    color = secondary
+                )
+        val duration = selected && length != None && !hover
+        val width = if (duration) panelWidth - 126.0 else panelWidth - 86.0
+        art
+            .text(
+                canvas, fileTitle(queue.items[i]), Rect(left + 42.0, y, width, rowHeight),
+                13.0, if (selected) 600 else 400, ink, TextAlignment.Left
+            )
+        if (hover)
+            button(Action.Remove(i), art.close, right - 25.0, y + 19.0, 15.0, 26.0)
+        else if (duration)
+            art
+                .text(
+                    canvas, clockText(length!!),
+                    Rect(right - 85.0, y, 67.0, rowHeight), 12.0, 500, ink, TextAlignment.Right
+                )
+    }
+    if (count > rows) {
+        val available = bottom - top - 60.0
+        val thumb = available * rows.toDouble() / count.toDouble()
+        val y = top + 57.0 + available * first.toDouble() / count.toDouble()
+        canvas.round(Rect(right - 5.0, y, 3.0, thumb), 1.5, white(0.42))
+    }
+    canvas.drawRect(Rect(left, bottom, panelWidth, 1.0), Paint(white(0.12)))
+    val cy = bottom + 23.0
+    if (queue.index > 0L)
+        button(Action.Step(-1L), art.previous, left + 24.0, cy, 17.0)
+    else
+        canvas.icon(art.previous, left + 24.0, cy, 17.0, white(0.25))
+    if (queue.index + 1L < count)
+        button(Action.Step(1L), art.next, left + 56.0, cy, 17.0)
+    else
+        canvas.icon(art.next, left + 56.0, cy, 17.0, white(0.25))
+    art
+        .text(
+            canvas,
+            f"${queue.index + 1L} / ${count}",
+            centerBox(left + 148.0, cy, 126.0, 30.0),
+            12.0,
+            color = secondary
+        )
+    val nextMode = when (queue.repeat) {
+        case Off -> RepeatMode.All
+        case All -> RepeatMode.One
+        case One -> RepeatMode.Off
+    }
+    button(
+        Action.Loop(nextMode),
+        art.repeat,
+        right - 56.0,
+        cy,
+        17.0,
+        active = queue.repeat != RepeatMode.Off
+    )
+    if (queue.repeat == RepeatMode.One)
+        art.text(canvas, "1", centerBox(right - 56.0, cy, 12.0, 10.0), 8.0, 700)
+    button(Action.Add, art.plus, right - 24.0, cy, 18.0)
+}
+
+private fun PlayerDrawing.settings(left: Double) {
+    val x = left + 14.0
+    val width = panelWidth - 28.0
+    val r = Rect(x, top + 58.0, width, 75.0)
+    canvas.round(r, 12.0, white(0.075))
+    art
+        .text(
+            canvas,
+            "控制条位置",
+            Rect(x + 12.0, top + 62.0, 200.0, 28.0),
+            13.0,
+            600,
+            ink,
+            TextAlignment.Left
+        )
+    segment(
+        x, top + 94.0, ["悬浮", "顶部", "底部"],
+        [
+            Action.Position(Placement.Floating),
+            Action.Position(Placement.Top),
+            Action.Position(Placement.Bottom)
+        ],
+        Action.Position(controls.placement)
+    )
+    val hasPin = operatingSystem != OperatingSystem.Linux
+    canvas.round(Rect(x, top + 143.0, width, if (hasPin) 108.0 else 72.0), 12.0, white(0.075))
+    toggle(x, top + 143.0, "播放时自动隐藏控件", controls.autoHide, Action.AutoHide)
+    toggle(x, top + 179.0, "显示剩余时间", controls.remaining, Action.Time)
+    if (hasPin) toggle(x, top + 215.0, "窗口置顶", controls.pinned, Action.Pin)
+    val y = top + (if (hasPin) 261.0 else 225.0)
+    val compact = size.height < y + 86.0
+    if (!compact) {
+        canvas.round(Rect(x, y, width, 75.0), 12.0, white(0.075))
+        art
+            .text(
+                canvas,
+                "播放模式",
+                Rect(x + 12.0, y + 4.0, 200.0, 28.0),
+                13.0,
+                600,
+                ink,
+                TextAlignment.Left
+            )
+    }
+    segment(
+        x, if (compact) y else y + 36.0, ["顺序", "列表循环", "单项循环"],
+        [Action.Loop(RepeatMode.Off), Action.Loop(RepeatMode.All), Action.Loop(RepeatMode.One)],
+        Action.Loop(queue.repeat)
+    )
+    if (size.height >= y + 146.0) {
+        val r = Rect(x, y + 90.0, width, 40.0)
+        val hover = hot(Action.Open, r)
+        canvas.round(r, 11.0, white(if (hover) 0.17 else 0.085))
+        canvas.icon(art.folder, x + 24.0, r.y + 20.0, 17.0)
+        art
+            .text(
+                canvas,
+                "打开文件…",
+                Rect(x + 42.0, r.y, 160.0, 40.0),
+                13.0,
+                500,
+                ink,
+                TextAlignment.Left
+            )
+    }
+}
+
+private fun PlayerDrawing.segment(
+    x: Double,
+    y: Double,
+    labels: Array<String>,
+    actions: Array<Action>,
+    selected: Action
+) {
+    val width = (panelWidth - 48.0) / 3.0
+    canvas.round(Rect(x + 10.0, y, width * 3.0, 28.0), 8.0, white(0.075))
+    for (i in 0L..<3L) {
+        val r = Rect(x + 10.0 + i.toDouble() * width, y, width, 28.0)
+        val hover = hot(actions[i], r)
+        if (selected == actions[i] || hover)
+            canvas.round(r, 8.0, if (selected == actions[i]) accent else white(0.12))
+        art.text(canvas, labels[i], r, 12.0, 500)
+    }
+}
+
+private fun PlayerDrawing.toggle(x: Double, y: Double, name: String, on: Boolean, action: Action) {
+    val r = Rect(x, y, panelWidth - 28.0, 36.0)
+    if (hot(action, r)) canvas.round(r.inset(2.0), 9.0, white(0.07))
+    art.text(canvas, name, Rect(x + 12.0, y, 180.0, 36.0), 13.0, 500, ink, TextAlignment.Left)
+    val track = Rect(x + r.width - 46.0, y + 8.0, 34.0, 20.0)
+    canvas.round(track, 10.0, if (on) accent else white(0.25))
+    canvas.drawCircle(Point(track.x + (if (on) 24.0 else 10.0), y + 18.0), 8.0, Paint(Color.White))
+}

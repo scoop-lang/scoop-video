@@ -3,76 +3,74 @@ package scoop.examples.video
 import scoop.platform.env.arguments
 import scoop.platform.fs.Path
 import scoop.ui.*
-import scoop.ui.component.*
-import scoop.ui.style.*
-import scoop.ui.style.shadcn.shadcnTheme
+import scoop.ui.component.fileDialogController
 import scoop.ui.video.*
 import scoop.window.*
 
 fun main() {
     val args = arguments()
-    if (args.size > 2L) throw IllegalArgumentException(Some("Usage: video-demo [video.mp4]"))
-    val initial = if (args.size == 2L) Some(Path.fromOsString(args[1L])) else None
-    context(ThemeSource(shadcnTheme())) {
-        runUiApplication("Scoop Video", { scope -> Demo(initial, scope) })
+    val initial = Array<Path>(args.size - 1L) { i -> Path.fromOsString(args[i + 1L]) }
+    val app = Application(applicationOptions { lastWindowPolicy = LastWindowPolicy.Exit })
+    UiHost(onRootError = { _, error -> throw error }) { host, active, event ->
+        when (event) {
+            case Resumed -> {
+                val window = active
+                    .createWindow(
+                        windowAttributes {
+                            title = "Scoop Video"
+                            theme = Some(Theme.Dark)
+                            configureTitlebar()
+                            size = LogicalSize(960.0, 540.0)
+                            constraints = WindowSizeConstraints(
+                                min = Some(LogicalSize(420.0, 340.0))
+                            )
+                        }
+                    )
+                host.attach(window, { scope -> Demo(initial, scope) })
+            }
+
+            case Window(_, WindowEvent.CloseRequested) -> active.requestExit()
+            else -> {}
+        }
     }
+        .use { host -> app.run(host) }
 }
 
-private class Demo(initial: Path?, scope: ComponentScope) : Component(scope) {
-    private val source = state(initial)
-    private val error = state<String?>(None)
-    private val muted = state(false)
+internal class Demo(initial: Array<Path>, scope: ComponentScope) : Component(scope) {
+    val queue = PlaybackQueue(initial)
     private val files = scope.fileDialogController()
 
-    private fun open() {
+    fun open(append: Boolean, failed: (String) -> Unit) {
         files
-            .openFile(
+            .openFiles(
                 DialogTarget.Owner(scope.nativeWindow),
                 { result ->
                     when (result) {
-                        case Accepted(val path) -> {
-                            error.value = None;
-                            source.value = Some(path)
-                        }
-
-                        case Failed(val cause) -> error.value = Some(cause.message ?: "无法打开文件")
+                        case Accepted(val paths) -> queue.load(paths, append)
+                        case Failed(val cause) -> failed(cause.message ?: "无法打开文件选择器")
                         case Cancelled(_) -> {}
                     }
+                    scope.requestFrame()
                 }
             )
     }
 
     public override fun render(): View {
         val demo = this
-        val path = source.value
-        val message = error.value
-        val silent = muted.value
-        return column {
-            alignment = CrossAlignment.Stretch
-            row {
-                padding = Insets(10.0, 6.0, 10.0, 6.0)
-                spacing = 10.0
-                alignment = CrossAlignment.Center
-                button("打开视频…", { demo.open() }) { enabled = !demo.files.isPending }
-                button(if (silent) "取消静音" else "静音", { demo.muted.value = !demo.muted.value }) {
-                    enabled = path != None && message == None
-                }
-                if (message != None)
-                    label(message!!)
-                else if (path != None) label(path!!.fileName?.decodeUtf8Lossy() ?: path!!.display())
-            }
-            if (path != None && message == None) {
-                item(
-                    videoPlayer(path!!) {
-                        autoFocus = true
-                        muted = silent
-                        onError = { reason -> demo.error.value = Some(reason) }
+        val children: Array<View> = when (queue.current.value) {
+            case None -> []
+            case Some(val player) ->
+                [
+                    videoPlayer(player) {
+                        showControls = false
+                        onEnded = { demo.queue.ended(player) }
+                        onError = { reason ->
+                            demo.queue.error = Some(reason)
+                            demo.scope.requestFrame()
+                        }
                     }
-                ) {
-                    grow = 1.0;
-                    basis = FlexBasis.Fixed(0.0)
-                }
-            }
+                ]
         }
+        return element(this, { props, mount -> PlayerWindow(props.value, mount) }, children)
     }
 }
