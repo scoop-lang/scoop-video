@@ -53,27 +53,12 @@ jobs:
         uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: amd64
-      - if: runner.os == 'Windows'
-        name: Install FFmpeg DLLs and import libraries matching the bundled headers
-        shell: pwsh
-        working-directory: ${{ runner.temp }}
-        run: |
-          $build = 'ffmpeg-9.0.2-full_build-shared'
-          Invoke-WebRequest "https://github.com/GyanD/codexffmpeg/releases/download/9.0.2/$build.zip" -OutFile ffmpeg.zip
-          if ((Get-FileHash ffmpeg.zip).Hash -ne '8d31e162f1616e37aab3fa2db991b97e1b8dbeb1c8465fd81a81be16ff91b328') {
-            throw 'FFmpeg archive checksum mismatch'
-          }
-          Expand-Archive ffmpeg.zip -DestinationPath .
-          # Keep the duplicate .lib files out of the linker's search path.
-          New-Item -ItemType Directory ffmpeg-lib
-          Copy-Item "$build/lib/*.dll.a" ffmpeg-lib
-          "$PWD\$build\bin" >> $env:GITHUB_PATH
-          "FFMPEG_LIB=$PWD\ffmpeg-lib" >> $env:GITHUB_ENV
       - if: runner.os == 'Linux'
         name: Install FFmpeg, GTK and headless Wayland
         run: |
           sudo apt-get update
-          sudo apt-get install -y libavformat-dev libavcodec-dev libavutil-dev libswscale-dev libswresample-dev \
+          sudo apt-get install -y build-essential pkg-config \
+            libavformat-dev libavcodec-dev libavutil-dev libswscale-dev libswresample-dev \
             libgtk-4-dev libadwaita-1-dev libdbusmenu-glib-dev libegl-dev libgles-dev libgl1-mesa-dri \
             libfontconfig-dev libfreetype-dev libx11-dev libxkbcommon-dev weston
       - name: Fetch locked sources and native archives
@@ -91,15 +76,24 @@ jobs:
           if [[ "$RUNNER_OS" != macOS ]]; then
             fetch_locked --example software --purpose test
           fi
-      - name: Check sources, build and test the release demo
+      - name: Check sources
         run: |
           "$DRIVER" fmt --check --workspace
           "$DRIVER" fmt --check --examples
           "$DRIVER" check --workspace --tests --release --frozen
-          flags=()
-          if [[ -n "${FFMPEG_LIB:-}" ]]; then flags+=(--library-path "$FFMPEG_LIB"); fi
-          "$DRIVER" build --example demo --release --frozen "${flags[@]}"
-          "$DRIVER" test --example demo --release --frozen "${flags[@]}"
+      - if: runner.os == 'Windows'
+        name: Build and test the Windows release demo
+        shell: pwsh
+        run: |
+          .\scripts\build-windows.ps1 -UsePinnedFFmpeg -Frozen -Test
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          "$PWD\build\windows" >> $env:GITHUB_PATH
+          "FFMPEG_LIB=$PWD\build\windows\lib" >> $env:GITHUB_ENV
+      - if: runner.os != 'Windows'
+        name: Build and test the release demo
+        run: |
+          "$DRIVER" build --example demo --release --frozen
+          "$DRIVER" test --example demo --release --frozen
       - if: runner.os == 'Linux'
         name: Run the component and software decoder suites on Weston
         env:
