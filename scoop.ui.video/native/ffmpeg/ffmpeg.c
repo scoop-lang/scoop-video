@@ -10,6 +10,7 @@
 #include <math.h>
 #include <stdbool.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -20,6 +21,10 @@
 
 // VA-API pictures, decoded on the render node that presents them.
 #define SV_HARDWARE_FORMAT AV_PIX_FMT_VAAPI
+#elif defined(__APPLE__)
+#include "decoder_darwin.h"
+
+typedef void SVHardwareFrame;
 #else
 #define WIN32_LEAN_AND_MEAN
 #include <Windows.h>
@@ -94,12 +99,26 @@ static const AVCodec *software_codec(enum AVCodecID id) {
   return NULL;
 }
 
+bool sv_ffmpeg_available(void) {
+#ifdef __APPLE__
+  return sv_available();
+#else
+  return true;
+#endif
+}
+
 // hardware is the presenter's device: a VA-API render node path on Linux, an
 // SVD3D12 on Windows, or NULL to decode on the CPU.
 void *sv_ffmpeg_open(const char *path, bool audio, void *hardware) {
   FfmpegDecoder *decoder = calloc(1, sizeof(*decoder));
   if (!decoder)
     return NULL;
+  if (!sv_ffmpeg_available()) {
+    decoder->status = -1;
+    snprintf(decoder->error, sizeof(decoder->error),
+             "FFmpeg 9 unavailable (brew install ffmpeg)");
+    return decoder;
+  }
   decoder->audio = audio;
   decoder->input_format = -1;
   int result = avformat_open_input(&decoder->format, path, NULL, NULL);
@@ -111,7 +130,9 @@ void *sv_ffmpeg_open(const char *path, bool audio, void *hardware) {
   decoder->stream = -1;
   enum AVMediaType type = audio ? AVMEDIA_TYPE_AUDIO : AVMEDIA_TYPE_VIDEO;
   for (unsigned i = 0; i < decoder->format->nb_streams; ++i)
-    if (decoder->format->streams[i]->codecpar->codec_type == type) {
+    if (decoder->format->streams[i]->codecpar->codec_type == type &&
+        !(decoder->format->streams[i]->disposition &
+          AV_DISPOSITION_ATTACHED_PIC)) {
       decoder->stream = (int)i;
       break;
     }
@@ -148,6 +169,10 @@ void *sv_ffmpeg_open(const char *path, bool audio, void *hardware) {
     goto error;
   decoder->codec->thread_count = 0;
   // Without a usable device, FFmpeg's format negotiation keeps the CPU codec.
+#ifdef __APPLE__
+  (void)hardware;
+  const bool accelerated = false;
+#else
   bool accelerated = false;
   if (hardware && !audio) {
 #ifdef SCOOP_TARGET_OS_LINUX
@@ -165,13 +190,15 @@ void *sv_ffmpeg_open(const char *path, bool audio, void *hardware) {
     decoder->codec->extra_hw_frames = 8;
     decoder->codec->thread_count = 1;
   }
+#endif
   result = avcodec_open2(decoder->codec, codec, NULL);
   if (result < 0)
     goto error;
   decoder->packet = av_packet_alloc();
   decoder->frame = av_frame_alloc();
-  decoder->download = av_frame_alloc();
-  if (!decoder->packet || !decoder->frame || !decoder->download) {
+  if (accelerated)
+    decoder->download = av_frame_alloc();
+  if (!decoder->packet || !decoder->frame || (accelerated && !decoder->download)) {
     result = AVERROR(ENOMEM);
     goto error;
   }
@@ -290,7 +317,7 @@ static void fill_srgb_table(void) {
   }
 }
 
-#ifdef SCOOP_TARGET_OS_LINUX
+#if defined(SCOOP_TARGET_OS_LINUX) || defined(__APPLE__)
 static pthread_once_t srgb_once = PTHREAD_ONCE_INIT;
 
 static const uint8_t *bt709_to_srgb(void) {
@@ -340,6 +367,7 @@ static bool bt709_transfer(const AVFrame *frame) {
          frame->color_trc == AVCOL_TRC_UNSPECIFIED;
 }
 
+#ifndef __APPLE__
 // The NV12 shader handles progressive 8-bit video-range BT.709 4:2:0.
 static bool presentable(const AVFrame *frame, float *chromaX) {
   const AVHWFramesContext *frames =
@@ -358,6 +386,8 @@ static bool presentable(const AVFrame *frame, float *chromaX) {
   return true;
 }
 
+#endif
+
 FfmpegVideo sv_ffmpeg_video(FfmpegDecoder *decoder) {
   int result;
   int64_t time;
@@ -371,6 +401,7 @@ FfmpegVideo sv_ffmpeg_video(FfmpegDecoder *decoder) {
   } while (time != AV_NOPTS_VALUE &&
            time + frame_span(decoder) <= decoder->video_floor);
   AVFrame *frame = decoder->frame;
+#ifndef __APPLE__
   if (time != AV_NOPTS_VALUE && frame->format == SV_HARDWARE_FORMAT) {
     float chromaX;
     if (presentable(frame, &chromaX)) {
@@ -386,6 +417,7 @@ FfmpegVideo sv_ffmpeg_video(FfmpegDecoder *decoder) {
       return (FfmpegVideo){.status = fail(decoder, result)};
     frame = decoder->download;
   }
+#endif
   if (time == AV_NOPTS_VALUE || frame->width <= 0 || frame->height <= 0 ||
       frame->width > INT_MAX / 4 ||
       (uint64_t)frame->width * frame->height > SIZE_MAX / 4)
@@ -594,6 +626,10 @@ FfmpegAudio sv_ffmpeg_audio(FfmpegDecoder *decoder) {
 void sv_ffmpeg_close(FfmpegDecoder *decoder) {
   if (!decoder)
     return;
+  if (!sv_ffmpeg_available()) {
+    free(decoder);
+    return;
+  }
   sws_freeContext(decoder->scale);
   swr_free(&decoder->resample);
   av_channel_layout_uninit(&decoder->input_layout);
@@ -605,16 +641,14 @@ void sv_ffmpeg_close(FfmpegDecoder *decoder) {
   av_packet_free(&decoder->packet);
   avcodec_free_context(&decoder->codec);
   av_frame_free(&decoder->download);
+#ifndef __APPLE__
   av_buffer_unref(&decoder->hardware);
+#endif
   avformat_close_input(&decoder->format);
   free(decoder);
 }
 
-// Copies the last decoded picture or PCM block into Scoop-owned storage.
-void sv_ffmpeg_copy_pixels(FfmpegDecoder *decoder, uint8_t *target,
-                           int64_t count) {
-  memcpy(target, decoder->pixels, (size_t)count);
-}
+// Copy the last PCM block into Scoop-owned storage.
 void sv_ffmpeg_copy_samples(FfmpegDecoder *decoder, float *target,
                             int64_t count) {
   memcpy(target, decoder->block, (size_t)count * sizeof(float));

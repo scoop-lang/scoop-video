@@ -1,0 +1,67 @@
+package scoop.ui.video
+
+import scoop.compiler.includeBytes
+import scoop.graphics.*
+import scoop.platform.fs.*
+import scoop.platform.fs.Path
+import scoop.test.*
+import scoop.time.Duration
+
+@Test
+private class FfmpegDecoderTest {
+    @Test
+    fun cpuVideoAndAudioUseTheSameSeekOrigin() {
+        assertTrue(ffmpegAvailable())
+        val directory = createTempDirectory()
+        try {
+            val path = directory.resolve(Path.fromString("双声道.mp4"))
+            path.writeAllBytes(includeBytes("data/video-audio.mp4"))
+            FfmpegVideoReader(path, None)
+                .use { video ->
+                    FfmpegAudioReader(path)
+                        .use { audio ->
+                            assertEquals(AudioAvailability.Present, audio.availability)
+                            for (
+                                time in [Duration.ZERO, Duration.milliseconds(500L), Duration.ZERO]
+                            ) {
+                                video.seek(time)
+                                audio.seek(time)
+                                when (video.read()) {
+                                    case Frame(val frame) ->
+                                        frame.use { picture -> verify(picture, time) }
+                                    else -> assertTrue(false, Some("Expected a decoded frame"))
+                                }
+                                when (audio.read()) {
+                                    case Block(val block) -> {
+                                        assertEquals(time, block.position)
+                                        assertTrue(block.samples.size > 0L)
+                                    }
+
+                                    else -> assertTrue(false, Some("Expected decoded PCM"))
+                                }
+                            }
+                        }
+                }
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
+    private fun verify(picture: VideoFrame, time: Duration) {
+        assertEquals(Size(160.0, 90.0), picture.size)
+        assertEquals(time, picture.position)
+        RasterSurface(160, 90)
+            .use { surface ->
+                surface.draw { canvas -> picture.draw(canvas, Rect(0.0, 0.0, 160.0, 90.0)) }
+                val pixels = surface.readPixels()
+                val red = pixels[0L].toInt() and 255
+                val blue = pixels[2L].toInt() and 255
+                assertEquals(255, pixels[3L].toInt() and 255)
+                // The first pixel changes from violet to red in the H.264 fixture.
+                if (time == Duration.ZERO)
+                    assertTrue(blue > 240 && red in 100..155)
+                else
+                    assertTrue(blue < 20 && red > 225)
+            }
+    }
+}

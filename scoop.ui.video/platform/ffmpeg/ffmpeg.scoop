@@ -5,6 +5,27 @@ import scoop.platform.fs.Path
 import scoop.platform.fs.withNativePath
 import scoop.time.Duration
 
+/** True when the matching FFmpeg libraries are available at runtime. */
+public fun ffmpegAvailable(): Boolean {
+    @Unsafe {
+        return available()
+    }
+}
+
+/** Explicit CPU backend, also usable without a native GPU device. */
+public fun ffmpegVideoDecoder(context: VideoDecoderContext): VideoDecoder {
+    val source = context.source
+    return AsyncVideoDecoder { FfmpegVideoReader(source, None) }
+}
+
+/** Explicit FFmpeg audio backend using the same media timeline. */
+public fun ffmpegAudioDecoder(source: Path): AudioDecoder = AsyncAudioDecoder {
+    FfmpegAudioReader(source)
+}
+
+@Extern(name = "sv_ffmpeg_available")
+private fun available(): Boolean
+
 /** Presents hardware pictures that FFmpeg decoded on the presenting GPU. */
 internal interface HardwarePresenter {
     /**
@@ -43,20 +64,12 @@ internal class FfmpegVideoReader(source: Path, private val presenter: HardwarePr
                 return VideoDecodeResult
                     .Frame(presenter!!.frame(frame.hardware!!, size, position))
             }
-            val pixels = MutableArray<Byte>(frame.width.toLong() * frame.height.toLong() * 4L) {
-                _
-                ->
-                0
-            }
-            pixels
-                .withDataPointer { data, count ->
-                    @Unsafe {
-                        copyPixels(input.pointer(), data, count)
-                    }
-                }
+            val pixels = copyBytesFromPointer(
+                frame.pixels!!, frame.width.toLong() * frame.height.toLong() * 4L
+            )
             return VideoDecodeResult
                 .Frame(
-                    RgbaVideoFrame(frame.width, frame.height, pixels.toArray(), position)
+                    RgbaVideoFrame(frame.width, frame.height, pixels, position)
                 )
         }
     }
@@ -196,9 +209,6 @@ private fun readVideo(input: Ptr<Unit>): FfmpegVideo
 
 @Extern(name = "sv_ffmpeg_audio")
 private fun readAudio(input: Ptr<Unit>): FfmpegAudio
-
-@Extern(name = "sv_ffmpeg_copy_pixels")
-private fun copyPixels(input: Ptr<Unit>, target: Ptr<Byte>, count: Long)
 
 @Extern(name = "sv_ffmpeg_copy_samples")
 private fun copySamples(input: Ptr<Unit>, target: Ptr<Float>, count: Long)

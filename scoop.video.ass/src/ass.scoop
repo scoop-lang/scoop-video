@@ -1,0 +1,212 @@
+package scoop.video.ass
+
+import scoop.collections.*
+import scoop.text.*
+import scoop.time.Duration
+
+/** Alignment is the ASS numeric keypad position (1..9), color is 0xRRGGBB. */
+public struct AssStyle(
+    val alignment: Int = 2,
+    val rgb: Int = 0xffffff,
+    val bold: Boolean = false,
+    val italic: Boolean = false
+)
+
+/** Dialogue with an exclusive end. rawText retains the original override blocks. */
+public struct AssCue(
+    val start: Duration,
+    val end: Duration,
+    val text: String,
+    val style: AssStyle,
+    val layer: Int,
+    val styleName: String,
+    val rawText: String
+)
+
+private fun time(value: String): Duration? {
+    val clock = value.split(':')
+    if (clock.size != 3L) return None
+    val h = clock[0L].toIntOrNone() ?: return None
+    val m = clock[1L].toIntOrNone() ?: return None
+    val seconds = clock[2L].split('.')
+    if (seconds.size != 2L) return None
+    val s = seconds[0L].toIntOrNone() ?: return None
+    val fraction = seconds[1L]
+    if (h < 0 || m < 0 || m > 59 || s < 0 || s > 59) return None
+    if (fraction.isBlank() || fraction.charLength > 3L) return None
+    for (c in fraction)
+        if (c < '0' || c > '9') return None
+    return Some(
+        Duration.seconds(h.toLong() * 3600L + m.toLong() * 60L + s.toLong()) +
+            Duration.milliseconds(fraction.padEnd(3L, '0').toLong())
+    )
+}
+
+private fun alignment(number: Int, legacy: Boolean): Int {
+    if (legacy) {
+        if (number >= 5 && number <= 7) return number + 2
+        if (number >= 9 && number <= 11) return number - 5
+    }
+    return if (number >= 1 && number <= 9) number else 2
+}
+
+private fun color(value: String): Int? {
+    val input = value.lowercaseAscii()
+    val n = if (input.startsWith("&h"))
+        input.removePrefix("&h").removeSuffix("&").toLongOrNone(16)
+    else
+        input.toLongOrNone()
+    val bgr = (n ?: return None).toInt()
+    return Some(((bgr and 255) shl 16) or (bgr and 0xff00) or ((bgr shr 16) and 255))
+}
+
+private class Fields(format: String) {
+    private val names = format.lowercaseAscii().split(',').map { name -> name.trim() }
+    val size = names.size
+    fun get(row: List<String>, field: String): String {
+        for (i in 0L..<size)
+            if (names[i] == field && i < row.size) return row[i].trim()
+        return ""
+    }
+}
+
+private val defaultEvents = Fields("layer,start,end,style,name,marginl,marginr,marginv,effect,text")
+
+/**
+ * Parses an ASS or SSA script or a Matroska CodecPrivate header. Only Dialogue
+ * events in [Events] are returned. Broken lines are skipped independently.
+ */
+public class AssScript public constructor(source: String) {
+    private val styles = LinkedHashMap<String, AssStyle>()
+    public val cues: Array<AssCue> = parse(source)
+
+    private fun parse(source: String): Array<AssCue> {
+        val result = ArrayList<AssCue>()
+        var section = ""
+        var events = defaultEvents
+        var styleFields: Fields? = None
+        for (raw in source.removePrefix("\u{feff}").lines()) {
+            val line = raw.trim()
+            if (line.startsWith('[')) {
+                section = line.lowercaseAscii()
+                styleFields = None
+                continue
+            }
+            if (!line.contains(':')) continue
+            val kind = line.substringBefore(':').lowercaseAscii().trim()
+            val body = line.substringAfter(':').trimStart()
+            if (section == "[events]") {
+                if (kind == "format") events = Fields(body)
+                if (kind != "dialogue") continue
+                val row = body.split(',', events.size)
+                if (row.size != events.size) continue
+                val start = time(events.get(row, "start")) ?: continue
+                val end = time(events.get(row, "end")) ?: continue
+                val cue = dialogue(
+                    start, end, events.get(row, "style"),
+                    events.get(row, "layer").toIntOrNone() ?: 0, events.get(row, "text")
+                )
+                if (cue != None) result.add(cue!!)
+            } else if (section == "[v4+ styles]" || section == "[v4 styles]") {
+                if (kind == "format") styleFields = Some(Fields(body))
+                val fields = styleFields ?: continue
+                if (kind != "style") continue
+                val row = body.split(',')
+                val name = fields.get(row, "name").lowercaseAscii()
+                if (name.isBlank()) continue
+                styles[name] = AssStyle(
+                    alignment(
+                        fields.get(row, "alignment").toIntOrNone() ?: 2,
+                        section == "[v4 styles]"
+                    ),
+                    color(fields.get(row, "primarycolour")) ?: 0xffffff,
+                    (fields.get(row, "bold").toIntOrNone() ?: 0) != 0,
+                    (fields.get(row, "italic").toIntOrNone() ?: 0) != 0
+                )
+            }
+        }
+        return result.toArray()
+    }
+
+    /** Matroska stores ReadOrder,Layer,Style,...,Text without Start and End. */
+    public fun packet(start: Duration, end: Duration, data: String): AssCue? {
+        val row = data.split(',', 9L)
+        if (row.size != 9L) return None
+        return dialogue(start, end, row[2L].trim(), row[1L].trim().toIntOrNone() ?: 0, row[8L])
+    }
+
+    private fun dialogue(
+        start: Duration,
+        end: Duration,
+        name: String,
+        layer: Int,
+        raw: String
+    ): AssCue? {
+        if (end <= start) return None
+        val base = styles[name.lowercaseAscii()] ?: styles["default"] ?: AssStyle()
+        var style = base
+        var drawing = false
+        var leading = true
+        val text = StringBuilder()
+        val chars = raw.toCharArray()
+        var i = 0L
+        while (i < chars.size) {
+            val c = chars[i]
+            i += 1L
+            if (c == '{') {
+                val tags = StringBuilder()
+                while (i < chars.size && chars[i] != '}') {
+                    tags.append(chars[i])
+                    i += 1L
+                }
+                if (i == chars.size) {
+                    text.append('{')
+                    text.append(tags.toString())
+                    break
+                }
+                i += 1L
+                // Text before the first backslash is a comment.
+                val parts = tags.toString().split('\\')
+                for (j in 1L..<parts.size) {
+                    val tag = parts[j].trim().lowercaseAscii()
+                    if (tag.startsWith('p')) {
+                        val mode = tag.removePrefix("p").toIntOrNone()
+                        if (mode != None) drawing = mode!! != 0
+                    }
+                    if (tag.startsWith("an")) {
+                        val a = tag.removePrefix("an").toIntOrNone() ?: continue
+                        style = style.{alignment: alignment(a, false)}
+                    } else if (tag.startsWith('a')) {
+                        val a = tag.removePrefix("a").toIntOrNone() ?: continue
+                        style = style.{alignment: alignment(a, true)}
+                    } else if (leading) {
+                        // Use the leading overrides for plain-text presentation.
+                        if (tag == "b1" || tag == "b0") style = style.{bold: tag == "b1"}
+                        if (tag == "i1" || tag == "i0") style = style.{italic: tag == "i1"}
+                        if (tag.startsWith("c&") || tag.startsWith("1c&")) {
+                            val rgb = color(tag.substringAfter('c')) ?: continue
+                            style = style.{rgb: rgb}
+                        }
+                        if (tag == "r") style = base
+                    }
+                }
+            } else if (!drawing) {
+                leading = false
+                if (c == '\\' && i < chars.size) {
+                    val escape = chars[i]
+                    if (escape == 'N' || escape == 'n' || escape == 'h') {
+                        text.append(if (escape == 'h') '\u{a0}' else '\n')
+                        i += 1L
+                        continue
+                    }
+                }
+                text.append(c)
+            }
+        }
+        val visible = text.toString().trim()
+        if (visible.isBlank()) return None
+        return Some(AssCue(start, end, visible, style, layer, name, raw))
+    }
+}
+
+public fun parseAss(source: String): Array<AssCue> = AssScript(source).cues

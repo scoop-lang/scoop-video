@@ -1,0 +1,122 @@
+package scoop.examples.video
+
+import scoop.graphics.*
+import scoop.graphics.text.*
+import scoop.ui.ComponentScope
+import scoop.ui.video.VideoOverlayContext
+import scoop.video.ass.AssStyle
+
+private struct CaptionLayout(
+    val text: String,
+    val style: AssStyle,
+    val width: Double,
+    val size: Double,
+    val layout: TextLayout
+)
+
+internal class CaptionPainter(private val scope: ComponentScope) {
+    private val layouts = ArrayList<CaptionLayout>()
+    var bar: Rect? = None
+    var rightInset = 0.0
+    var titleInset = 0.0
+
+    init {
+        scope
+            .onDispose {
+                for (entry in layouts)
+                    entry.layout.close()
+            }
+    }
+
+    private fun layout(cue: Caption, width: Double, size: Double): TextLayout {
+        for (entry in layouts)
+            if (entry.text ==
+                cue.text &&
+                entry.style ==
+                cue.style &&
+                entry.width ==
+                width &&
+                entry.size ==
+                size
+            )
+                return entry.layout
+        val style = cue.style
+        val rgb = style.rgb
+        val text = Paragraph(
+            scope.defaultFonts,
+            cue.text,
+            textStyle {
+                fontSize = size
+                weight = if (style.bold) 750 else 550
+                slant = if (style.italic) FontSlant.Italic else FontSlant.Upright
+                color = Color(
+                    (rgb shr 16).toDouble() / 255.0,
+                    ((rgb shr 8) and 255).toDouble() / 255.0, (rgb and 255).toDouble() / 255.0
+                )
+            },
+            paragraphStyle {
+                alignment = when (style.alignment % 3) {
+                    case 1 -> TextAlignment.Left
+                    case 0 -> TextAlignment.Right
+                    else -> TextAlignment.Center
+                }
+                maxLines = Some(6L)
+            }
+        )
+            .use { paragraph -> paragraph.layout(width) }
+        if (layouts.size >= 16L) layouts.removeAt(0L).layout.close()
+        layouts.add(CaptionLayout(cue.text, style, width, size, text))
+        return text
+    }
+
+    fun draw(canvas: Canvas, context: VideoOverlayContext, track: CaptionTrack) {
+        if (context.snapshot.videoPosition == None) return
+        val cues = track.at(context.snapshot.position)
+        if (cues.size == 0L) return
+        val video = context.videoBounds
+        val right = context.viewport.width - rightInset
+        val available = if (video.x + video.width > right) right - video.x else video.width
+        val width = available * 0.92
+        if (width < 60.0 || video.height < 40.0) return
+        val x = video.x + available * 0.04
+        val size = 16.0 + 34.0 * unit((video.height - 240.0) / 1000.0)
+        var top = video.y + video.height * 0.045
+        if (top < titleInset + 6.0) top = titleInset + 6.0
+        var bottom = video.y + video.height * 0.945
+        val controls = bar
+        if (controls != None) {
+            val r = controls!!
+            if (r.y > top && r.y < bottom && r.y + r.height + size * 1.6 > bottom)
+                bottom = r.y - 12.0
+            else if (r.y <= top && r.y + r.height > top) top = r.y + r.height + 10.0
+        }
+        var middle = (top + bottom) * 0.5
+        for (cue in cues) {
+            val text = layout(cue, width, size)
+            val height = text.size.height
+            val y = if (cue.style.alignment <= 3) {
+                bottom -= height + 6.0
+                bottom
+            } else if (cue.style.alignment >= 7) {
+                val origin = top
+                top += height + 6.0
+                origin
+            } else {
+                val origin = middle - height * 0.5
+                middle += height + 6.0
+                origin
+            }
+            val bounds = text.paintBounds
+            canvas
+                .round(
+                    Rect(
+                        x + bounds.x - 7.0, y + bounds.y - 4.0,
+                        bounds.width + 14.0, bounds.height + 8.0
+                    ),
+                    5.0,
+                    Color(0.0, 0.0, 0.0, 0.64)
+                )
+            canvas.drawText(text, Point(x, y))
+        }
+    }
+}

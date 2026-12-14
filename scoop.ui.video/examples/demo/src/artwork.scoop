@@ -108,6 +108,10 @@ internal class Artwork(private val scope: ComponentScope) {
     val restore = svg(
         """<path d="M2 8h6V2m8 0v6h6M8 22v-6H2m20 0h-6v6M8 8L3 3m18 0-5 5M3 21l5-5m8 0 5 5"/>"""
     )
+    val subtitles = svg(
+        """<rect x="1.5" y="4" width="21" height="16" rx="3"/><path d="M4.8 12h2.5m3 0h8.9M4.8 16h8.5m3 0h3"/>"""
+    )
+    val check = svg("""<path d="M4 12l5 5L20 6" stroke-width="2.5"/>""")
     val playlist = svg(
         """<rect x="1.5" y="4" width="21" height="16" rx="2.5"/><path d="M6 8h.2M6 12h.2M6 16h.2M10 8h8M10 12h8M10 16h8"/>"""
     )

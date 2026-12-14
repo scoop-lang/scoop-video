@@ -1,0 +1,110 @@
+package scoop.video.srt
+
+import scoop.text.*
+import scoop.time.Duration
+
+/** SubRip block in file order, with an inclusive start and exclusive end. */
+public struct SrtCue(val start: Duration, val end: Duration, val text: String)
+
+private fun timestamp(value: String): Duration? {
+    val clock = value.split(':')
+    if (clock.size != 3L) return None
+    val seconds = clock[2L].replace('.', ',').split(',')
+    if (seconds.size != 2L || seconds[1L].charLength > 3L) return None
+    for (part in [clock[0L], clock[1L], seconds[0L], seconds[1L]]) {
+        if (part.isBlank()) return None
+        for (c in part)
+            if (c < '0' || c > '9') return None
+    }
+    val h = clock[0L].toIntOrNone() ?: return None
+    val m = clock[1L].toIntOrNone() ?: return None
+    val s = seconds[0L].toIntOrNone() ?: return None
+    if (m > 59 || s > 59) return None
+    val ms = seconds[1L].padEnd(3L, '0').toLong()
+    return Some(
+        Duration
+            .milliseconds(
+                ((h.toLong() * 60L + m.toLong()) * 60L + s.toLong()) * 1000L + ms
+            )
+    )
+}
+
+/**
+ * Parses UTF-8-decoded SubRip, preserving multiline text and markup. A sequence
+ * number is optional. Malformed, empty and backwards blocks are skipped.
+ */
+public fun parseSrt(source: String): Array<SrtCue> {
+    val result = ArrayList<SrtCue>()
+    val lines = source.removePrefix("\u{feff}").lines()
+    var i = 0L
+    while (i < lines.size) {
+        val line = lines[i].trim()
+        i += 1L
+        if (!line.contains("-->")) continue
+        val start = timestamp(line.substringBefore("-->").trim()) ?: continue
+        val tail = line.substringAfter("-->").trim()
+        val end = timestamp(tail.substringBefore(' ').substringBefore('\t')) ?: continue
+        if (end <= start) continue
+        val text = StringBuilder()
+        val first = i
+        while (i < lines.size && !lines[i].isBlank()) {
+            if (i > first) text.append('\n')
+            text.append(lines[i])
+            i += 1L
+        }
+        if (i > first) result.add(SrtCue(start, end, text.toString()))
+    }
+    return result.toArray()
+}
+
+/** Renders common SubRip inline tags as plain text without eating literal angle brackets. */
+public fun srtPlainText(text: String): String {
+    if (!text.contains('<') && !text.contains('&')) return text
+    val out = StringBuilder()
+    var tag = StringBuilder()
+    var inside = false
+    for (c in text) {
+        if (inside && (c == '<' || c == '\n')) {
+            out.append('<')
+            out.append(tag.toString())
+            inside = false
+        }
+        if (c == '<') {
+            tag = StringBuilder()
+            inside = true
+        } else if (inside && c == '>') {
+            val raw = tag.toString()
+            val name = raw.trimEnd().lowercaseAscii().removePrefix("/").removeSuffix("/").trimEnd()
+            if (name == "br")
+                out.append('\n')
+            else if (name !=
+                "i" &&
+                name !=
+                "b" &&
+                name !=
+                "u" &&
+                name !=
+                "s" &&
+                name !=
+                "font" &&
+                !name.startsWith("font ")
+            ) {
+                out.append('<')
+                out.append(raw)
+                out.append('>')
+            }
+            inside = false
+        } else if (inside) tag.append(c) else out.append(c)
+    }
+    if (inside) {
+        out.append('<')
+        out.append(tag.toString())
+    }
+    return out
+        .toString()
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&nbsp;", "\u{a0}")
+        .replace("&amp;", "&")
+}

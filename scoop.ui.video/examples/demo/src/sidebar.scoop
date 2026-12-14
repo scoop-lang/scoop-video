@@ -11,33 +11,95 @@ internal fun PlayerDrawing.sidebar() {
     art.glass(canvas, bounds, 0.0, 0.78)
     canvas.round(centerBox(left + 26.0, top + 27.0, 30.0, 30.0), 15.0, white(0.1))
     button(Action.Show(Panel.Closed), art.collapse, left + 26.0, top + 27.0, 16.0)
-    val list = controls.panel == Panel.Playlist
-    canvas.round(Rect(left + 78.0, top + 10.0, 204.0, 34.0), 17.0, white(0.09))
-    tab(Panel.Playlist, "播放列表", left + 80.0, list)
-    tab(Panel.Settings, "快捷设置", left + 180.0, !list)
-    if (list) playlist(left) else settings(left)
+    canvas.round(Rect(left + 56.0, top + 10.0, 226.0, 34.0), 17.0, white(0.09))
+    tab(Panel.Playlist, "列表", left + 58.0)
+    tab(Panel.Subtitles, "字幕", left + 132.0)
+    tab(Panel.Settings, "设置", left + 206.0)
+    when (controls.panel) {
+        case Playlist -> playlist(left)
+        case Subtitles -> subtitles(left)
+        case Settings -> settings(left)
+        case Closed -> {}
+    }
 }
 
-private fun PlayerDrawing.tab(panel: Panel, name: String, x: Double, selected: Boolean) {
-    val r = Rect(x, top + 12.0, 100.0, 30.0)
+private fun PlayerDrawing.tab(panel: Panel, name: String, x: Double) {
+    val selected = controls.panel == panel
+    val r = Rect(x, top + 12.0, 74.0, 30.0)
     val hover = hot(Action.Show(panel), r)
     if (selected || hover) canvas.round(r, 15.0, white(if (selected) 0.17 else 0.07))
-    canvas
-        .icon(
-            if (panel == Panel.Playlist) art.playlist else art.settings,
-            x + 19.0,
-            top + 27.0,
-            16.0
+    val icon = when (panel) {
+        case Playlist -> art.playlist
+        case Subtitles -> art.subtitles
+        else -> art.settings
+    }
+    canvas.icon(icon, x + 19.0, top + 27.0, 16.0)
+    art
+        .text(
+            canvas, name, Rect(x + 28.0, top + 12.0, 36.0, 30.0),
+            12.0, 600, if (selected) ink else secondary
+        )
+}
+
+private fun PlayerDrawing.subtitles(left: Double) {
+    val subs = queue.subtitles.value
+    val x = left + 14.0
+    val width = panelWidth - 28.0
+    val open = Rect(x, top + 60.0, width, 38.0)
+    val hover = hot(Action.OpenSubtitle, open)
+    canvas.round(open, 10.0, white(if (hover) 0.17 else 0.09))
+    canvas.icon(art.plus, x + 21.0, open.y + 19.0, 16.0)
+    art
+        .text(
+            canvas,
+            "载入字幕…",
+            Rect(x + 39.0, open.y, 104.0, 38.0),
+            13.0,
+            600,
+            ink,
+            TextAlignment.Left
         )
     art
         .text(
             canvas,
-            name,
-            Rect(x + 31.0, top + 12.0, 60.0, 30.0),
-            12.0,
-            600,
-            if (selected) ink else secondary
+            "SRT · ASS · SSA",
+            Rect(x + 129.0, open.y, 124.0, 38.0),
+            11.0,
+            500,
+            secondary,
+            TextAlignment.Right
         )
+    val count = subs.tracks.size
+    val visible = visibleRows(size.height - top - 80.0)
+    val first = scrollStart(controls.firstSubtitle, count, visible)
+    for (row in 0L..visible) {
+        val index = if (row == 0L) -1L else first + row - 1L
+        if (index >= count) break
+        val y = top + 110.0 + row.toDouble() * rowHeight
+        val bounds = Rect(x, y, width, rowHeight)
+        val selected = subs.selected == index
+        val hovering = hot(Action.Subtitle(index), bounds)
+        if (selected || hovering)
+            canvas.round(bounds.inset(1.0), 9.0, if (selected) accent else white(0.09))
+        if (selected) canvas.icon(art.check, x + 19.0, y + rowHeight * 0.5, 15.0)
+        val label = if (index < 0L) "关闭字幕" else subs.tracks[index].label
+        art
+            .text(
+                canvas, label, Rect(x + 36.0, y, width - 46.0, rowHeight),
+                13.0, if (selected) 600 else 400, ink, TextAlignment.Left
+            )
+    }
+    if (count > visible) {
+        val height = visible.toDouble() * rowHeight
+        val thumb = height * visible.toDouble() / count.toDouble()
+        val y = top + 110.0 + rowHeight + height * first.toDouble() / count.toDouble()
+        canvas.round(Rect(size.width - 7.0, y, 3.0, thumb), 1.5, white(0.42))
+    }
+    val info = subs.problem ?:
+        if (subs.loading)
+            "正在查找字幕…"
+        else if (count == 0L) "未找到字幕，可拖入字幕文件" else "V  显示或隐藏      J  切换字幕轨"
+    art.text(canvas, info, Rect(x, size.height - 36.0, width, 28.0), 12.0, 400, secondary)
 }
 
 private fun PlayerDrawing.playlist(left: Double) {

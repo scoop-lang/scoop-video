@@ -1,6 +1,9 @@
 package scoop.examples.video
 
+import scoop.collections.*
 import scoop.platform.fs.Path
+import scoop.platform.system.*
+import scoop.platform.time.MonotonicInstant
 import scoop.time.Duration
 import scoop.ui.state
 import scoop.ui.video.*
@@ -11,11 +14,20 @@ internal enum RepeatMode {
     Off, All, One
 }
 
-// Only a change of controller needs to reconcile the video child.
-internal class PlaybackQueue(initial: Array<Path>) {
+internal enum Backend {
+    Auto, System, Ffmpeg
+}
+
+internal class PlaybackQueue(initial: Array<Path>, private val backend: Backend = Backend.Auto) {
     val items = ArrayList<Path>()
     var index = -1L
     val current = state<VideoController?>(None)
+    val subtitles = state(SubtitleSelection())
+    private val attached = LinkedHashMap<Path, Array<Path>>()
+    private var probing = false
+    private var began: MonotonicInstant? = None
+    private var resumeAt: Duration? = None
+    var usingFfmpeg = false
     var repeat = RepeatMode.Off
     var error: String? = None
     private var volume = 1.0
@@ -27,9 +39,33 @@ internal class PlaybackQueue(initial: Array<Path>) {
 
     fun load(paths: Array<Path>, append: Boolean = false) {
         if (paths.size == 0L) return
-        if (!append) items.clear()
-        for (path in paths)
-            items.add(path)
+        val files = paths.filter { path -> isSubtitle(path) }
+        val movies = paths
+            .filter { path ->
+                val ext = extension(path)
+                !isSubtitle(path) && ext != "idx" && ext != "sub" && ext != "vtt"
+            }
+        if (movies.size == 0L) {
+            val player = current.value ?: return
+            if (files.size == 0L) return
+            val combined = ArrayList<Path>()
+            for (file in files)
+                combined.add(file)
+            for (file in subtitles.value.files)
+                if (!combined.contains(file)) combined.add(file)
+            attached[player.source] = combined.toArray()
+            subtitles.value = SubtitleSelection(combined.toArray())
+            return
+        }
+        if (!append) {
+            items.clear()
+            attached.clear()
+        }
+        for (movie in movies) {
+            items.add(movie)
+            val matching = files.filter { file -> movies.size == 1L || matchesVideo(movie, file) }
+            if (matching.size > 0L) attached[movie] = matching.toArray()
+        }
         if (!append || index < 0L) select(0L)
     }
 
@@ -49,12 +85,75 @@ internal class PlaybackQueue(initial: Array<Path>) {
         }
         index = next
         error = None
-        current.value = if (index < 0L)
-            None
-        else
-            Some(
-                VideoController(items[index], volume = volume, muted = muted)
+        resumeAt = None
+        began = None
+        if (next < 0L) {
+            current.value = None
+            subtitles.value = SubtitleSelection()
+            return
+        }
+        val path = items[next]
+        subtitles.value = SubtitleSelection(attached[path] ?: [])
+        val auto = backend == Backend.Auto && operatingSystem == OperatingSystem.Darwin
+        usingFfmpeg = backend ==
+            Backend.Ffmpeg ||
+            (auto && extension(path) == "mkv" && ffmpegAvailable())
+        probing = auto && !usingFfmpeg
+        current.value = Some(controller(path, true))
+    }
+
+    private fun controller(path: Path, play: Boolean): VideoController {
+        if (!usingFfmpeg)
+            return VideoController(path, autoPlay = play, volume = volume, muted = muted)
+        return VideoController(
+            path, autoPlay = play, volume = volume, muted = muted,
+            videoDecoder = { context -> ffmpegVideoDecoder(context) },
+            audioDecoder = { source -> ffmpegAudioDecoder(source) }
+        )
+    }
+
+    // AVPlayer can report ReadyToPlay and advance audio without ever producing
+    // a pixel buffer (e.g. hev1). Retry only once, retaining the active cues.
+    fun frame(player: VideoController, snapshot: VideoPlaybackSnapshot, now: MonotonicInstant) {
+        val active = current.value ?: return
+        if (active !== player) return
+        if (resumeAt != None) {
+            player.seek(resumeAt!!)
+            resumeAt = None
+        }
+        if (!probing || snapshot.state == VideoPlaybackState.Failed) return
+        if (snapshot.videoPosition != None) {
+            probing = false
+            return
+        }
+        if (began == None) began = Some(now)
+        if (snapshot.state ==
+            VideoPlaybackState.Ended ||
+            now -
+            began!! >=
+            Duration.milliseconds(1500L)
+        )
+            failed(player, "系统解码器未输出画面")
+    }
+
+    fun failed(player: VideoController, reason: String) {
+        val active = current.value ?: return
+        if (active !== player) return
+        if (probing && ffmpegAvailable()) {
+            probing = false
+            usingFfmpeg = true
+            volume = player.volume
+            muted = player.muted
+            val ended = player.playbackState == VideoPlaybackState.Ended
+            if (!ended && player.position > Duration.ZERO) resumeAt = Some(player.position)
+            current.value = Some(
+                controller(player.source, player.playbackState != VideoPlaybackState.Paused)
             )
+        } else {
+            error = Some(if (probing) reason + " · 可安装 FFmpeg 9 重试" else reason)
+            probing = false
+            player.pause()
+        }
     }
 
     fun remove(at: Long) {
@@ -67,7 +166,7 @@ internal class PlaybackQueue(initial: Array<Path>) {
 
     fun ended(player: VideoController) {
         val active = current.value ?: return
-        if (active !== player) return
+        if (active !== player || error != None) return
         if (repeat == RepeatMode.One || (repeat == RepeatMode.All && items.size == 1L))
             player.play()
         else if (index + 1L < items.size)

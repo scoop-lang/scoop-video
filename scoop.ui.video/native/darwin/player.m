@@ -222,10 +222,20 @@ static void requestTime(SVPlayer *p, CMTime target, bool playing, bool seek) {
     if (p->seeking || item.status != AVPlayerItemStatusReadyToPlay)
       return;
     if (!p->tracksConfigured) {
-      // Muting alone leaves AVPlayer processing audio alongside scoop.audio.
+      // ReadyToPlay may mean only audio is playable (e.g. some hev1 files).
+      // Report this to the consumer before the audio clock runs ahead.
+      BOOL video = NO;
       for (AVPlayerItemTrack *track in item.tracks) {
+        if ([track.assetTrack.mediaType isEqualToString:AVMediaTypeVideo] &&
+            track.enabled && track.assetTrack.decodable)
+          video = YES;
+        // Muting alone leaves AVPlayer processing audio alongside scoop.audio.
         if ([track.assetTrack.mediaType isEqualToString:AVMediaTypeAudio])
           track.enabled = NO;
+      }
+      if (!video) {
+        p->error = @"AVFoundation found no decodable video track";
+        return;
       }
       p->tracksConfigured = YES;
     }

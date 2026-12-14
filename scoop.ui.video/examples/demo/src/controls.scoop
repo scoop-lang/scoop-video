@@ -7,7 +7,7 @@ import scoop.time.Duration
 import scoop.ui.video.VideoPlaybackState
 
 internal enum Panel {
-    Closed, Playlist, Settings
+    Closed, Playlist, Subtitles, Settings
 }
 
 internal enum Placement {
@@ -17,7 +17,7 @@ internal enum Placement {
 internal enum Action {
     Background, Ignore, MoveBar, Open, Add, Play, Back, Forward, Mute, Volume, Seek, Time, Fullscreen,
     Show(Panel), Select(Long), Remove(Long), Step(Long), Loop(RepeatMode), Position(Placement),
-    AutoHide, Pin
+    AutoHide, Pin, OpenSubtitle, Subtitle(Long), ToggleSubtitle, NextSubtitle
 }
 
 internal struct Target(val action: Action, val bounds: Rect) {
@@ -55,6 +55,7 @@ internal class Controls {
     var scrub: Scrub? = None
     var notice: String? = None
     var firstRow = 0L
+    var firstSubtitle = 0L
     var lastInput = MonotonicTimeSource.now()
     val floating = FloatingPosition()
 
