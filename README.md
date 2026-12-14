@@ -4,6 +4,10 @@
 
 系统视频后端的 GPU 路径面向本地、逐行、8-bit SDR、视频范围 BT.709；Linux 上其余画面由 libswscale 转成 RGBA 显示。软件示例用 FFmpeg 在 CPU 解码，libswscale / libswresample 提供 RGBA8 和 48 kHz 双声道 float32。测试覆盖 H.264、AAC 和 44.1 kHz 单声道 WAV。字幕解析、弹幕布局和多音轨选择由消费方实现。
 
+![Windows 11 上的 Scoop Video 播放器，顶部显示文件名和窗口按钮，底部悬浮双排播放控制条](docs/images/demo-windows-11.png)
+
+*Windows 11 实机截图。视频画面延伸到标题栏，悬浮控制条可在窗口内拖动。*
+
 ## 运行与依赖
 
 使用包含本轮编译器和原生链接修正的 Scoop 工具链，在 macOS 图形会话中运行：
@@ -11,9 +15,24 @@
 ~~~sh
 scoop run --example demo --release
 scoop run --example demo --release -- scoop.ui.video/tests/data/video-audio.mp4
+scoop run --example demo --release -- scoop.ui.video/tests/data/video.mp4 scoop.ui.video/tests/data/video-audio.mp4
 ~~~
 
-Demo 支持选文件、静音、暂停、继续、点击进度条跳转、拖动预览、片尾重播及错误提示。[Demo 源码](scoop.ui.video/examples/demo/src/main.scoop)
+Demo 采用 IINA 风格的双排浮动控制条。可多选、拖入或从命令行传入本地文件。按 `P` 打开播放列表，`S` 调整控制条位置、自动隐藏和循环模式。点击右端时间切换总时长与剩余时间，拖动进度条停留半秒可预览。
+
+拖住悬浮面板顶部的短横条或面板空白处，可在窗口内自由移动。拖动时按 `Esc` 撤销。面板会避开标题栏和侧栏，切换全屏或缩放窗口后保持相对位置。选择顶部或底部停靠时，面板固定在对应边缘。
+
+播放时静置 2.5 秒后控件开始淡出。macOS 和 Windows 的画面都延伸到标题栏下，文件名和窗口按钮随控制条隐藏。移动指针或操作播放快捷键即可恢复。暂停、片尾、操作控件和打开侧栏时保持显示。Linux 使用系统标题栏。
+
+| 操作 | 快捷键 |
+| --- | --- |
+| 打开文件 | `⌘O` / `Ctrl+O` 或 `O` |
+| 播放、暂停、重播 | 空格 |
+| 跳转 5 秒、切换上一项或下一项 | 左右方向键、`Shift` + 左右方向键 |
+| 音量、静音 | 上下方向键或滚轮、`M` |
+| 全屏、退出 | `F` 或双击画面，`Esc` 优先关闭侧栏再退出全屏 |
+
+[交互设计与调研](docs/IINA-DEMO.md) · [Demo 源码](scoop.ui.video/examples/demo/src/main.scoop)
 
 ### Linux
 
@@ -47,6 +66,7 @@ FFMPEG=~/scoop/apps/ffmpeg-shared/current
 mkdir -p /c/tmp/ffmpeg-lib
 cp $FFMPEG/lib/lib{avcodec,avformat,avutil,swscale,swresample}.dll.a /c/tmp/ffmpeg-lib/
 sco run --example demo --release --library-path C:/tmp/ffmpeg-lib -- C:/tmp/01.mp4
+sco test --example demo --release --frozen --library-path C:/tmp/ffmpeg-lib
 sco test scoop.ui.video --release --library-path C:/tmp/ffmpeg-lib
 ~~~
 
@@ -159,12 +179,13 @@ public fun decoratedPlayer(player: VideoController, subtitles: View): View =
 | 成员 | 用途 |
 | --- | --- |
 | scoop.ui.video | 组件、解码接口、系统后端、同步和浮层 |
-| examples/demo | 系统解码、文件选择和控件（macOS、Linux、Windows） |
+| examples/demo | IINA 风格本地播放器、播放列表与快捷设置（macOS、Linux、Windows） |
 | examples/ui | 4K60 采集、CSV 和单帧 Metal capture（macOS） |
 | examples/software | FFmpeg CPU 音视频解码与可选同步策略（macOS、Linux、Windows） |
 
 ~~~sh
 scoop build --workspace --release
+scoop test --example demo --release --frozen
 scoop test --workspace --release
 scoop test --workspace --release --ignored
 ~~~

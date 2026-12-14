@@ -1,0 +1,184 @@
+package scoop.examples.video
+
+import scoop.graphics.*
+import scoop.platform.fs.Path
+import scoop.test.*
+import scoop.time.Duration
+import scoop.ui.video.*
+
+@Test
+private class PlaybackQueueTest {
+    private val a = Path.fromString("first.mp4")
+    private val b = Path.fromString("第二 集.mp4")
+    private val c = Path.fromString("third.mp4")
+
+    @Test
+    fun appendAndCancelKeepCurrentPlayer() {
+        val queue = PlaybackQueue([])
+        assertEquals(-1L, queue.index)
+        queue.load([a], true)
+        val first = queue.current.value!!
+        first.volume = 0.25
+        first.muted = true
+        first.pause()
+        queue.load([b, c], true)
+        queue.load([])
+        assertEquals(3L, queue.items.size)
+        assertTrue(first === queue.current.value!!)
+        assertEquals(VideoPlaybackState.Paused, first.playbackState)
+        queue.select(1L)
+        val second = queue.current.value!!
+        assertEquals("第二 集.mp4", fileTitle(second.source))
+        assertEquals(0.25, second.volume)
+        assertTrue(second.muted)
+        assertEquals(VideoPlaybackState.Playing, second.playbackState)
+    }
+
+    @Test
+    fun removalPreservesSelectionOrChoosesANeighbour() {
+        val queue = PlaybackQueue([a, b, c])
+        queue.select(1L)
+        val player = queue.current.value!!
+        queue.remove(0L)
+        assertTrue(player === queue.current.value!!)
+        assertEquals(0L, queue.index)
+        queue.remove(0L)
+        assertEquals(c, queue.current.value!!.source)
+        queue.remove(0L)
+        assertEquals(-1L, queue.index)
+        assertEquals(None, queue.current.value?.source)
+        queue.load([a, b])
+        queue.select(1L)
+        queue.remove(1L)
+        assertEquals(a, queue.current.value!!.source)
+    }
+
+    @Test
+    fun endModesAndStaleCallback() {
+        val queue = PlaybackQueue([a, b])
+        val first = queue.current.value!!
+        queue.ended(first)
+        val last = queue.current.value!!
+        assertEquals(b, last.source)
+        queue.ended(last)
+        assertTrue(last === queue.current.value!!)
+        queue.repeat = RepeatMode.All
+        queue.ended(last)
+        assertEquals(a, queue.current.value!!.source)
+        queue.ended(first)
+        assertEquals(0L, queue.index)
+        queue.repeat = RepeatMode.One
+        val current = queue.current.value!!
+        current.pause()
+        queue.ended(current)
+        assertTrue(current === queue.current.value!!)
+        assertEquals(VideoPlaybackState.Playing, current.playbackState)
+        queue.error = Some("unreadable")
+        queue.load([c])
+        assertEquals(None, queue.error)
+        assertEquals(c, queue.current.value!!.source)
+    }
+}
+
+@Test
+private class TransportTest {
+    @Test
+    fun holdPreviewReleaseAndCancel() {
+        val player = VideoController(Path.fromString("timeline.mp4"))
+        val length = Duration.seconds(100L)
+        player.seek(Duration.seconds(5L))
+        val scrub = Scrub(player, length, 0.25)
+        assertEquals(VideoPlaybackState.Paused, player.playbackState)
+        assertEquals(Duration.seconds(5L), player.position)
+        scrub.preview()
+        assertEquals(Duration.seconds(25L), player.position)
+        scrub.finish(true)
+        assertEquals(Duration.seconds(5L), player.position)
+        assertEquals(VideoPlaybackState.Playing, player.playbackState)
+        player.pause()
+        val paused = Scrub(player, length, 0.2)
+        paused.fraction = 0.6
+        paused.finish(false)
+        assertEquals(Duration.seconds(60L), player.position)
+        assertEquals(VideoPlaybackState.Paused, player.playbackState)
+    }
+
+    @Test
+    fun boundedTimeAndTrackCoordinates() {
+        val length = Duration.seconds(10L)
+        assertEquals("00:00", clockText(Duration.ZERO))
+        assertEquals("−00:01", remainingText(length, Duration.milliseconds(9999L)))
+        assertEquals("−00:00", remainingText(length, length))
+        assertEquals("02:09", clockText(Duration.seconds(129L)))
+        assertEquals("1:02:03", clockText(Duration.seconds(3723L)))
+        assertEquals(Duration.ZERO, targetTime(length, -0.01))
+        assertEquals(Duration.seconds(5L), targetTime(length, 0.5))
+        assertEquals(Duration.milliseconds(9999L), targetTime(length, 1.1))
+        val track = Target(Action.Seek, Rect(94.0, 40.0, 212.0, 28.0))
+        assertEquals(0.0, track.fraction(80.0))
+        assertEquals(0.5, track.fraction(200.0))
+        assertEquals(1.0, track.fraction(320.0))
+    }
+
+    @Test
+    fun idleTimeoutKeepsControlsDuringInteraction() {
+        val ui = Controls()
+        val bar = controlBar(Size(960.0, 540.0), Panel.Closed, Placement.Floating)!!
+        val playing = VideoPlaybackState.Playing
+        val later = ui.lastInput + Duration.seconds(3L)
+        assertEquals(1.0, ui.opacity(ui.lastInput, playing, bar))
+        assertEquals(0.5, ui.opacity(ui.lastInput + Duration.milliseconds(2600L), playing, bar))
+        assertEquals(0.0, ui.opacity(later, playing, bar))
+        assertEquals(1.0, ui.opacity(later, VideoPlaybackState.Paused, bar))
+        assertEquals(1.0, ui.opacity(later, VideoPlaybackState.Ended, bar))
+        ui.move(Point(30.0, 30.0), ui.lastInput)
+        ui.move(Point(30.5, 30.0), later)
+        assertEquals(0.0, ui.opacity(later, playing, bar))
+        ui.pointer = bar.origin
+        assertEquals(1.0, ui.opacity(later, playing, bar))
+        ui.pointer = Point(0.0, 0.0)
+        ui.down = Some(Target(Action.Seek, bar))
+        assertEquals(1.0, ui.opacity(later, playing, bar))
+        ui.down = None
+        ui.panel = Panel.Settings
+        assertEquals(1.0, ui.opacity(later, playing, bar))
+    }
+
+    @Test
+    fun extendedTitlebarSharesTheIdleTimer() {
+        val ui = Controls()
+        val top = 32.0
+        val bar = controlBar(Size(960.0, 540.0), Panel.Closed, Placement.Top, top)!!
+        val playing = VideoPlaybackState.Playing
+        val later = ui.lastInput + Duration.seconds(3L)
+        assertEquals(top, bar.y)
+        assertEquals(0.0, ui.opacity(later, playing, bar, top))
+        ui.move(Point(21.0, 16.0), later)
+        val idle = later + Duration.seconds(3L)
+        assertEquals(1.0, ui.opacity(idle, playing, bar, top))
+        ui.move(Point(200.0, 200.0), idle)
+        assertEquals(1.0, ui.opacity(idle, playing, bar, top))
+        val after = idle + Duration.milliseconds(2700L)
+        assertEquals(0.0, ui.opacity(after, playing, bar, top))
+        ui.autoHide = false
+        assertEquals(1.0, ui.opacity(after, playing, bar, top))
+    }
+
+    @Test
+    fun panelsAndTracksDoNotStealClicks() {
+        val small = Size(420.0, 300.0)
+        assertEquals(None, controlBar(small, Panel.Playlist, Placement.Floating))
+        val wide = Size(960.0, 540.0)
+        val bar = controlBar(wide, Panel.Settings, Placement.Bottom)!!
+        assertTrue(bar.x + bar.width <= wide.width - panelWidth)
+        assertEquals(wide.height, bar.y + bar.height)
+        val map = HitMap()
+        map.add(Action.Ignore, bar)
+        map.add(Action.Play, Rect(312.0, 460.0, 40.0, 40.0))
+        assertEquals(Action.Play, map.at(Point(330.0, 475.0)).action)
+        assertEquals(Action.Ignore, map.at(Point(5.0, 470.0)).action)
+        assertEquals(Action.Background, map.at(Point(5.0, 100.0)).action)
+        assertEquals(0L, scrollStart(4L, 2L, 5L))
+        assertEquals(15L, scrollStart(24L, 20L, 5L))
+    }
+}

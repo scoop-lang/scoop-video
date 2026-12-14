@@ -1,0 +1,113 @@
+package scoop.examples.video
+
+import scoop.graphics.*
+import scoop.test.*
+import scoop.window.*
+
+@Test
+private class FloatingPanelTest {
+    private val size = Size(960.0, 540.0)
+    private val top = 36.0
+    private val bar = controlBar(size, Panel.Closed, Placement.Floating, top)!!
+
+    @Test
+    fun dragUsesBothAxesAndDoesNotJumpToPointer() {
+        val position = FloatingPosition()
+        val start = Point(bar.x + 230.0, bar.y + 7.0)
+        position.drag(size, Panel.Closed, top, bar, start, Point(start.x, start.y - 2.0))
+        assertEquals(None, position.anchor)
+        position.drag(size, Panel.Closed, top, bar, start, Point(start.x, start.y - 180.0))
+        val vertical = controlBar(size, Panel.Closed, Placement.Floating, top, position.anchor)!!
+        assertEquals(bar.x, vertical.x)
+        assertTrue(vertical.y > bar.y - 180.01 && vertical.y < bar.y - 179.99)
+        position.drag(size, Panel.Closed, top, bar, start, Point(start.x + 62.0, start.y - 180.0))
+        position.finish(false)
+        val moved = controlBar(size, Panel.Closed, Placement.Floating, top, position.anchor)!!
+        assertEquals(bar.x + 62.0, moved.x)
+        assertEquals(vertical.y, moved.y)
+        position.drag(size, Panel.Closed, top, moved, moved.origin, Point(0.0, 0.0))
+        assertEquals(Some(Point(0.0, 0.0)), position.anchor)
+        position.finish(true)
+        assertEquals(
+            moved,
+            controlBar(size, Panel.Closed, Placement.Floating, top, position.anchor)!!
+        )
+    }
+
+    @Test
+    fun keepsTheWholePanelReachableAcrossLayoutChanges() {
+        val position = FloatingPosition()
+        position.drag(size, Panel.Closed, top, bar, bar.origin, Point(3000.0, -500.0))
+        position.finish(false)
+        assertEquals(Some(Point(1.0, 0.0)), position.anchor)
+        val end = controlBar(size, Panel.Playlist, Placement.Floating, top, position.anchor)!!
+        assertTrue(end.y > top)
+        assertTrue(end.x + end.width < size.width - panelWidth)
+        val small = Size(420.0, 340.0)
+        val narrow = controlBar(small, Panel.Closed, Placement.Floating, top, position.anchor)!!
+        assertTrue(narrow.x >= 0.0 && narrow.x + narrow.width <= small.width)
+        assertEquals(
+            None,
+            controlBar(small, Panel.Settings, Placement.Floating, top, position.anchor)
+        )
+        val docked = controlBar(size, Panel.Closed, Placement.Bottom, top, position.anchor)!!
+        assertEquals(0.0, docked.x)
+        assertEquals(size.height, docked.y + docked.height)
+        val restored = controlBar(size, Panel.Closed, Placement.Floating, top, position.anchor)!!
+        assertTrue(restored.x > end.x)
+        position.drag(size, Panel.Closed, top, restored, restored.origin, Point(-50.0, 9999.0))
+        val bottom = controlBar(size, Panel.Closed, Placement.Floating, top, position.anchor)!!
+        assertTrue(bottom.x > 0.0 && bottom.y + bottom.height < size.height)
+    }
+
+    @Test
+    fun controlsHavePriorityOverTheDraggableBackground() {
+        val map = HitMap()
+        map.add(Action.MoveBar, bar)
+        map.add(Action.Volume, Rect(bar.x + 42.0, bar.y + 15.0, 94.0, 28.0))
+        map.add(Action.Play, Rect(bar.x + 242.0, bar.y + 9.0, 40.0, 40.0))
+        map.add(Action.Seek, Rect(bar.x + 58.0, bar.y + 52.0, 408.0, 28.0))
+        assertEquals(Action.MoveBar, map.at(Point(bar.x + 262.0, bar.y + 5.0)).action)
+        assertEquals(Action.Play, map.at(Point(bar.x + 262.0, bar.y + 29.0)).action)
+        assertEquals(Action.Volume, map.at(Point(bar.x + 62.0, bar.y + 29.0)).action)
+        assertEquals(Action.Seek, map.at(Point(bar.x + 262.0, bar.y + 66.0)).action)
+        assertEquals(Action.Background, map.at(Point(bar.x, bar.y - 1.0)).action)
+    }
+}
+
+@Test
+private class WindowsTitleLayoutTest {
+    @Test
+    fun hidingTheTitleRetiresButtonHitsButKeepsResizing() {
+        val frame = WindowsTitleLayout(Size(960.0, 540.0), false)
+        val close = WindowHitRole.SystemButton(WindowSystemButton.Close)
+        val edge = WindowHitRole.Resize(WindowResizeEdge.Top)
+        val point = Point(930.0, 18.0)
+        assertTrue(frame.bounds(close, true)!!.contains(point))
+        assertEquals(None, frame.bounds(close, false))
+        assertEquals(None, frame.bounds(WindowHitRole.Caption, false))
+        assertEquals(None, frame.bounds(WindowHitRole.Client, true))
+        assertTrue(frame.bounds(WindowHitRole.Client, false)!!.contains(point))
+        assertEquals(frame.bounds(edge, true), frame.bounds(edge, false))
+        assertEquals(None, WindowsTitleLayout(frame.size, true).bounds(edge, true))
+    }
+
+    @Test
+    fun buttonsDoNotOverlapDragOrResizeRegions() {
+        val size = Size(420.0, 340.0)
+        val frame = WindowsTitleLayout(size, false)
+        val close = frame.button(WindowSystemButton.Close)
+        val maximize = frame.button(WindowSystemButton.Maximize)
+        val minimize = frame.button(WindowSystemButton.Minimize)
+        assertEquals(minimize.x, frame.caption.x + frame.caption.width)
+        assertEquals(maximize.x, minimize.x + minimize.width)
+        assertEquals(close.x, maximize.x + maximize.width)
+        assertEquals(frame.resize(WindowResizeEdge.Right).x, close.x + close.width)
+        assertEquals(frame.resize(WindowResizeEdge.Top).height, close.y)
+        assertEquals(windowsTitleHeight, close.y + close.height)
+        assertTrue(frame.resize(WindowResizeEdge.TopRight).contains(Point(419.0, 1.0)))
+        val full = WindowsTitleLayout(size, true)
+        assertTrue(full.button(WindowSystemButton.Close).contains(Point(419.0, 1.0)))
+        assertTrue(full.caption.contains(Point(0.0, 0.0)))
+    }
+}

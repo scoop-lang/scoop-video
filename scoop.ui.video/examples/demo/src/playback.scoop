@@ -1,0 +1,129 @@
+package scoop.examples.video
+
+import scoop.platform.fs.Path
+import scoop.time.Duration
+import scoop.ui.state
+import scoop.ui.video.*
+
+internal fun fileTitle(path: Path): String = path.fileName?.decodeUtf8Lossy() ?: path.display()
+
+internal enum RepeatMode {
+    Off, All, One
+}
+
+// Only a change of controller needs to reconcile the video child.
+internal class PlaybackQueue(initial: Array<Path>) {
+    val items = ArrayList<Path>()
+    var index = -1L
+    val current = state<VideoController?>(None)
+    var repeat = RepeatMode.Off
+    var error: String? = None
+    private var volume = 1.0
+    private var muted = false
+
+    init {
+        load(initial)
+    }
+
+    fun load(paths: Array<Path>, append: Boolean = false) {
+        if (paths.size == 0L) return
+        if (!append) items.clear()
+        for (path in paths)
+            items.add(path)
+        if (!append || index < 0L) select(0L)
+    }
+
+    fun select(next: Long) {
+        if (next < 0L || next >= items.size) return
+        switchTo(next)
+    }
+
+    private fun switchTo(next: Long) {
+        when (current.value) {
+            case Some(val old) -> {
+                volume = old.volume
+                muted = old.muted
+            }
+
+            case None -> {}
+        }
+        index = next
+        error = None
+        current.value = if (index < 0L)
+            None
+        else
+            Some(
+                VideoController(items[index], volume = volume, muted = muted)
+            )
+    }
+
+    fun remove(at: Long) {
+        if (at < 0L || at >= items.size) return
+        items.removeAt(at)
+        if (at == index)
+            switchTo(if (index < items.size) index else index - 1L)
+        else if (at < index) index -= 1L
+    }
+
+    fun ended(player: VideoController) {
+        val active = current.value ?: return
+        if (active !== player) return
+        if (repeat == RepeatMode.One || (repeat == RepeatMode.All && items.size == 1L))
+            player.play()
+        else if (index + 1L < items.size)
+            select(index + 1L)
+        else if (repeat == RepeatMode.All) select(0L)
+    }
+}
+
+private fun two(n: Long): String = if (n < 10L) f"0${n}" else n.toString()
+
+internal fun clockText(time: Duration): String {
+    val whole = if (time < Duration.ZERO) 0L else time.floorSeconds
+    val minutes = two(whole / 60L % 60L)
+    val seconds = two(whole % 60L)
+    return if (whole < 3600L)
+        f"${minutes}:${seconds}"
+    else
+        f"${whole / 3600L}:${minutes}:${seconds}"
+}
+
+internal fun remainingText(length: Duration, position: Duration): String {
+    val left = length - position
+    val rounded = if (left.nanosecondsOfSecond > 0)
+        Duration.seconds(left.floorSeconds + 1L)
+    else
+        left
+    return "−" + clockText(rounded)
+}
+
+internal fun unit(value: Double): Double = if (value < 0.0) 0.0 else if (value > 1.0) 1.0 else value
+
+// Asking the decoder for the exclusive end can return EOF instead of a preview.
+internal fun targetTime(length: Duration, fraction: Double): Duration {
+    val end = length.inWholeMilliseconds
+    if (end <= 1L) return Duration.ZERO
+    val ms = (end.toDouble() * unit(fraction)).toLong()
+    return Duration.milliseconds(if (ms >= end) end - 1L else ms)
+}
+
+internal class Scrub(val player: VideoController, val length: Duration, var fraction: Double) {
+    private val resume = player.playbackState == VideoPlaybackState.Playing
+    private val origin = player.position
+    private var previewed: Duration? = None
+    init {
+        player.pause()
+    }
+
+    fun preview() {
+        val target = targetTime(length, fraction)
+        if (Some(target) == previewed) return
+        player.seek(target)
+        previewed = Some(target)
+    }
+
+    fun finish(cancelled: Boolean) {
+        if (!cancelled) preview() else if (previewed != None) player.seek(origin)
+        if (resume) player.play()
+    }
+}

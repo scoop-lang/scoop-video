@@ -1,0 +1,45 @@
+package scoop.examples.video
+
+import scoop.window.*
+import scoop.window.native.*
+import scoop.window.platform.windows.*
+
+internal fun WindowAttributesBuilder.configureTitlebar() {
+    // Extended keeps DWM's buttons and their hit tests even when playback UI is hidden.
+    frame = WindowFrame.Client
+}
+
+internal fun Window.setPlayerTitleHidden(hidden: Boolean) {}
+
+// Keep a one-pixel DWM frame for the native shadow without reserving any
+// client space. Scoop resets the margins when switching fullscreen modes.
+internal fun Window.setPlayerFrameEffects(windowed: Boolean) {
+    val edge = if (windowed) 1 else 0
+    @Unsafe {
+        acquireNativeWindow()
+            .use { lease ->
+                @Unsafe {
+                    when (lease.handle) {
+                        case Win32(val hwnd, _) -> {
+                            val margins = DwmMargins(edge, edge, edge, edge)
+                            val _ = extendFrame(hwnd, addressOf(margins))
+                        }
+                    }
+                }
+            }
+    }
+    // On older Windows versions the corner preference is unsupported.
+    try {
+        setWindowsCornerPreference(
+            if (windowed) WindowsCornerPreference.Round else WindowsCornerPreference.Square
+        )
+    } catch (_: WindowException) {
+        // A desktop without DWM effects can still play video.
+    }
+}
+
+@CLayout
+private struct DwmMargins(val left: Int, val right: Int, val top: Int, val bottom: Int)
+
+@Extern(name = "DwmExtendFrameIntoClientArea")
+private fun extendFrame(hwnd: Ptr<Unit>, margins: Ptr<DwmMargins>): Int

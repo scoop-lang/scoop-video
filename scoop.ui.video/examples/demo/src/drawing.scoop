@@ -1,0 +1,274 @@
+package scoop.examples.video
+
+import scoop.graphics.*
+import scoop.graphics.svg.SvgDocument
+import scoop.graphics.text.TextAlignment
+import scoop.platform.system.*
+import scoop.time.Duration
+import scoop.ui.video.*
+
+internal class PlayerDrawing(
+    val canvas: Canvas,
+    val size: Size,
+    val art: Artwork,
+    val controls: Controls,
+    val queue: PlaybackQueue,
+    val hits: HitMap,
+    val fullscreen: Boolean,
+    val top: Double
+) {
+    fun draw(bar: Rect?, opacity: Double, dropping: Boolean) {
+        val player = queue.current.value
+        val error = queue.error
+        if (size.width < 320.0 || size.height < 240.0) {
+            if (queue.index < 0L) canvas.clear(Color.Black)
+            return
+        }
+        if (queue.index < 0L || error != None)
+            welcome(error)
+        else {
+            if (top > 0.0 && opacity > 0.0)
+                art.titleShade(canvas, Rect(0.0, 0.0, size.width, top + 32.0), opacity)
+            if (bar != None) transport(player!!, bar!!, opacity)
+        }
+        if (controls.panel != Panel.Closed) sidebar()
+        when (controls.notice) {
+            case Some(val message) -> {
+                val below = bar != None && bar!!.x < 182.0 && bar!!.y < top + 64.0
+                val r = Rect(
+                    18.0,
+                    if (below) bar!!.y + bar!!.height + 12.0 else top + 18.0,
+                    156.0,
+                    38.0
+                )
+                art.glass(canvas, r, 13.0, 0.72)
+                art.text(canvas, message, r, 14.0, 600)
+            }
+
+            case None -> {}
+        }
+        if (dropping) {
+            val frame = Rect(0.0, 0.0, size.width, size.height).inset(9.0)
+            canvas.round(frame, 14.0, Color(0.12, 0.48, 1.0, 0.19))
+            canvas.border(frame, 14.0, accent, 2.5)
+        }
+    }
+
+    fun hot(action: Action, bounds: Rect): Boolean {
+        hits.add(action, bounds)
+        return bounds.contains(controls.pointer) || controls.down?.action == Some(action)
+    }
+
+    fun button(
+        action: Action,
+        icon: SvgDocument,
+        x: Double,
+        y: Double,
+        side: Double = 18.0,
+        area: Double = 30.0,
+        active: Boolean = false
+    ) {
+        val r = centerBox(x, y, area, area)
+        val hover = hot(action, r)
+        if (hover || active) {
+            val alpha = if (controls.down?.action == Some(action)) 0.23 else 0.12
+            canvas.round(r.inset(1.0), 8.0, white(alpha))
+        }
+        canvas.icon(icon, x, y, side, if (active || hover) Color.White else white(0.82))
+    }
+
+    private fun welcome(error: String?) {
+        val x = size.width * 0.5
+        val y = size.height * 0.5
+        val frame = Rect(0.0, 0.0, size.width, size.height)
+        val background = Gradient
+            .radial(
+                Point(x, y - 65.0),
+                size.width * 0.62,
+                [
+                    GradientStop(0.0, Color(0.14, 0.16, 0.22)),
+                    GradientStop(0.66, Color(0.082, 0.086, 0.109)),
+                    GradientStop(1.0, Color(0.061, 0.064, 0.081))
+                ]
+            )
+        canvas.drawRect(frame, Paint(gradient = Some(background)))
+        val cy = y - 74.0
+        val logo = centerBox(x, cy, 84.0, 84.0)
+        val ocean = Gradient
+            .linear(
+                logo.origin,
+                Point(x + 30.0, cy + 45.0),
+                [
+                    GradientStop(0.0, Color(0.27, 0.94, 0.99)),
+                    GradientStop(0.54, Color(0.12, 0.47, 1.0)),
+                    GradientStop(1.0, Color(0.38, 0.24, 0.88))
+                ]
+            )
+        canvas.drawRoundRect(logo, 21.0, 21.0, Paint(gradient = Some(ocean)))
+        canvas.border(logo.inset(0.5), 21.0, white(0.35))
+        canvas.drawCircle(Point(x, cy), 32.0, Paint(white(0.18)))
+        canvas.drawCircle(Point(x, cy), 26.5, Paint(Color(0.06, 0.12, 0.45, 0.55)))
+        canvas.icon(art.play, x, cy, 31.0, Color.White)
+        art
+            .text(
+                canvas, if (error == None) "Scoop Video" else "无法播放此文件",
+                centerBox(x, y - 3.0, 300.0, 40.0), 27.0, 700
+            )
+        val hint = error ?: "将视频拖到窗口，或选择本地文件"
+        art
+            .text(
+                canvas,
+                hint,
+                centerBox(x, y + 33.0, size.width - 60.0, 24.0),
+                14.0,
+                400,
+                secondary
+            )
+        val list = error != None && queue.items.size > 1L
+        val openX = if (list) x - 24.0 else x
+        val r = centerBox(openX, y + 88.0, 198.0, 40.0)
+        val hover = hot(Action.Open, r)
+        canvas.round(r, 12.0, if (hover) Color(0.21, 0.56, 1.0) else accent)
+        canvas.border(r.inset(0.5), 12.0, white(0.19))
+        canvas.icon(art.folder, openX - 73.0, y + 88.0, 19.0)
+        art
+            .text(
+                canvas,
+                "打开文件…",
+                Rect(r.x + 45.0, r.y, 92.0, r.height),
+                14.0,
+                600,
+                ink,
+                TextAlignment.Left
+            )
+        art
+            .text(
+                canvas, if (operatingSystem == OperatingSystem.Darwin) "⌘O" else "Ctrl+O",
+                Rect(r.x + 125.0, r.y, 58.0, r.height), 13.0, 500, white(0.78), TextAlignment.Right
+            )
+        if (list) button(Action.Show(Panel.Playlist), art.playlist, x + 104.0, y + 88.0, 22.0, 40.0)
+    }
+
+    private fun transport(player: VideoController, r: Rect, opacity: Double) {
+        val state = player.playbackState
+        if (opacity <= 0.0) return
+        val floating = controls.placement == Placement.Floating
+        // Register the background first. Buttons and both sliders have priority.
+        hits.add(if (floating) Action.MoveBar else Action.Ignore, r)
+        if (opacity < 1.0) canvas.saveBackdropLayer(opacity, bounds = Some(r))
+        try {
+            art.glass(canvas, r, if (floating) 16.0 else 0.0, 0.64)
+            val mid = r.x + r.width * 0.5
+            if (floating) {
+                val held = controls.down?.action == Some(Action.MoveBar)
+                val grip = centerBox(mid, r.y + 5.5, 38.0, 3.0)
+                val hot = held || grip.inset(-6.0).contains(controls.pointer)
+                canvas.round(grip, 1.5, white(if (hot) 0.74 else 0.32))
+            }
+            val y = r.y + 29.0
+            val compact = r.width < 432.0
+            val spacing = if (compact) 38.0 else 52.0
+            val primary = when (state) {
+                case Playing -> art.pause
+                case Ended -> art.replay
+                else -> art.play
+            }
+            button(Action.Back, art.back, mid - spacing, y, 24.0, 36.0)
+            button(Action.Play, primary, mid, y, 28.0, 40.0)
+            button(Action.Forward, art.forward, mid + spacing, y, 24.0, 36.0)
+            val silent = player.muted || player.volume == 0.0
+            button(Action.Mute, if (silent) art.muted else art.volume, r.x + 28.0, y, 19.0)
+            val width = if (compact) 50.0 else 82.0
+            slider(
+                Action.Volume, Rect(r.x + 48.0, y - 2.0, width, 4.0),
+                if (silent) 0.0 else player.volume, true, None
+            )
+            val right = r.x + r.width - 25.0
+            button(
+                Action.Show(Panel.Settings),
+                art.settings,
+                right,
+                y,
+                18.0,
+                active = controls.panel == Panel.Settings
+            )
+            button(
+                Action.Show(Panel.Playlist),
+                art.playlist,
+                right - 30.0,
+                y,
+                active = controls.panel == Panel.Playlist
+            )
+            button(
+                Action.Fullscreen,
+                if (fullscreen) art.restore else art.fullscreen,
+                right - 60.0,
+                y
+            )
+            if (r.width >= 380.0) button(Action.Open, art.folder, right - 90.0, y)
+            timeline(player, r)
+        } finally {
+            if (opacity < 1.0) canvas.restore()
+        }
+    }
+
+    private fun timeline(player: VideoController, r: Rect) {
+        val y = r.y + 66.0
+        val length = player.duration
+        val known = (length ?: Duration.ZERO) > Duration.ZERO
+        val fraction = controls.scrub?.fraction ?: player.progress
+        val position = if (controls.scrub?.fraction != None && known)
+            targetTime(length!!, fraction)
+        else
+            player.position
+        val end = if (!known)
+            "--:--"
+        else if (controls.remaining) remainingText(length!!, position) else clockText(length!!)
+        val times = if ((length ?: position).floorSeconds >= 3600L) 86.0 else 62.0
+        val trailing = Rect(r.x + r.width - times, y - 14.0, times - 4.0, 28.0)
+        val hover = known && hot(Action.Time, trailing)
+        art
+            .text(
+                canvas,
+                clockText(position),
+                Rect(r.x + 4.0, y - 14.0, times - 4.0, 28.0),
+                color = secondary
+            )
+        art.text(canvas, end, trailing, color = if (hover) Color.White else secondary)
+        slider(
+            Action.Seek, Rect(r.x + times + 2.0, y - 2.0, r.width - 2.0 * times - 4.0, 4.0),
+            fraction, known, length
+        )
+    }
+
+    private fun slider(
+        action: Action,
+        r: Rect,
+        fraction: Double,
+        enabled: Boolean,
+        length: Duration?
+    ) {
+        val track = Rect(r.x - 6.0, r.y - 12.0, r.width + 12.0, 28.0)
+        val hover = enabled && hot(action, track)
+        val x = r.x + r.width * fraction
+        val y = r.y + 2.0
+        canvas.round(r, 2.0, white(0.19))
+        if (!enabled) return
+        if (fraction > 0.0) canvas.round(Rect(r.x, r.y, r.width * fraction, 4.0), 2.0, white(0.61))
+        if (action == Action.Volume) {
+            canvas.round(centerBox(x, y, 16.0, 12.0), 6.0, white(0.93))
+        } else {
+            canvas.round(centerBox(x, y, if (hover) 5.0 else 3.5, 17.0), 1.5, white(0.95))
+            if (hover && length != None) {
+                val target = controls.scrub?.fraction ?:
+                    Target(action, track).fraction(controls.pointer.x)
+                val px = r.x + r.width * target
+                val py = if (y - 99.0 < top) y + 46.0 else y - 86.0
+                val bubble = centerBox(px, py, 76.0, 26.0)
+                canvas.round(bubble, 7.0, Color(0.07, 0.08, 0.1, 0.91))
+                canvas.border(bubble, 7.0, white(0.21))
+                art.text(canvas, clockText(targetTime(length!!, target)), bubble, 12.0, 600)
+            }
+        }
+    }
+}

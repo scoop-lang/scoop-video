@@ -1,0 +1,487 @@
+package scoop.examples.video
+
+import scoop.graphics.*
+import scoop.platform.system.*
+import scoop.platform.time.MonotonicTimeSource
+import scoop.surface.FrameSubmission
+import scoop.surface.WindowRegionHandle
+import scoop.surface.WindowRegionKind
+import scoop.time.Duration
+import scoop.ui.*
+import scoop.ui.video.*
+import scoop.window.*
+
+private fun titleHeight(frame: WindowFrameMetrics?): Double {
+    val metrics = frame ?: return 0.0
+    if (metrics.frame != WindowFrame.System(WindowContentMode.Extended)) return 0.0
+    val layout = metrics.contentLayout ?: return 0.0
+    return layout.origin.y
+}
+
+internal class PlayerWindow(private val demo: Demo, scope: ComponentScope) : Element<Unit>(scope) {
+    private val queue = demo.queue
+    private val window = scope.nativeWindow
+    private val art = Artwork(scope)
+    private val controls = Controls()
+    private val area = scope.createArea()
+    private var caption: WindowRegionHandle? = None
+    private val windows = operatingSystem == OperatingSystem.Windows
+    private val winTitle = if (windows) Some(WindowsTitlebar(scope)) else None
+    private var title = "Scoop Video"
+    private var titleHidden = false
+    private var titleInset = titleHeight(window.frameMetrics)
+    private val top: Double
+        get() = if (window.isFullscreen) 0.0 else if (windows) windowsTitleHeight else titleInset
+    private var hits = HitMap()
+    private var cursor = CursorIcon.Default
+    private val preview = scope.createDeadline { controls.scrub?.preview() }
+    private val dismiss = scope
+        .createDeadline {
+            controls.notice = None
+            scope.requestFrame()
+        }
+    private var pendingClick = false
+    private val click = scope
+        .createDeadline {
+            pendingClick = false
+            activate(Action.Play)
+        }
+    private val drag = scope
+        .drag(area, DragOptions(DragAxis.Horizontal, threshold = 0.0)) { event -> gesture(event) }
+    private val drop = scope
+        .dropTarget(
+            area,
+            DropAreaHandlers(
+                offer = { offer, _ ->
+                    if (offer.formats.contains(DragFormat.Files) && offer.effects.copy)
+                        DropDecision.Accept(DragFormat.Files, DragEffect.Copy)
+                    else
+                        DropDecision.Reject
+                },
+                drop = { request, _ ->
+                    when (request.content) {
+                        case Files(val paths) -> {
+                            queue.load(paths)
+                            controls.panel = Panel.Closed
+                            true
+                        }
+
+                        else -> false
+                    }
+                }
+            )
+        )
+
+    public override fun onMount() {
+        scope
+            .observeFrameMetrics { metrics ->
+                titleInset = titleHeight(metrics)
+                winTitle?.updateFrame(window)
+                scope.requestFrame()
+            }
+        scope
+            .observeWindow(window) { event ->
+                when (event) {
+                    case Keyboard(val key) -> keyboard(key)
+
+                    case FrameButtonChanged(val button, val hover, val pressed) -> {
+                        winTitle?.change(button, hover, pressed)
+                        wake()
+                    }
+
+                    case Pointer(PointerEvent.Moved(val p)) -> moved(p.logicalPosition)
+
+                    case Pointer(PointerEvent.Entered(val p)) -> {
+                        controls.pointer = Point(p.logicalPosition.x, p.logicalPosition.y)
+                        scope.requestFrame()
+                    }
+
+                    case Pointer(PointerEvent.Left(_)) -> {
+                        controls.pointer = Point(-1.0, -1.0)
+                        scope.requestFrame()
+                    }
+
+                    case Pointer(PointerEvent.Wheel(val p, val delta, _, _)) ->
+                        wheel(p.logicalPosition, delta)
+                    else -> {}
+                }
+            }
+    }
+
+    public override fun update(): UiInvalidation {
+        preview.cancel()
+        click.cancel()
+        pendingClick = false
+        controls.scrub = None
+        controls.floating.finish(true)
+        controls.down = None
+        controls.notice = None
+        controls.lastInput = MonotonicTimeSource.now()
+        if (queue.index < 0L) controls.panel = Panel.Closed
+        revealCurrent()
+        title = if (queue.index < 0L) "Scoop Video" else fileTitle(queue.items[queue.index])
+        window.setTitle(title)
+        return UiInvalidation.Layout
+    }
+
+    public override fun measure(context: MeasureContext, constraints: Constraints): LayoutResult<
+        Unit
+    > {
+        val size = constraints.constrain(Size(960.0, 540.0))
+        if (context.childCount > 0L) {
+            context.measureChild(0L, Constraints.tight(size))
+            context.placeChild(0L, Point(0.0, 0.0))
+        }
+        return LayoutResult(LayoutMetrics(size), Unit)
+    }
+
+    public override fun scene(context: SceneContext, measured: Unit) {
+        val extent = context.size
+        val now = context.time
+        val map = HitMap()
+        val inset = top
+        val bar = controlBar(
+            extent,
+            controls.panel,
+            controls.placement,
+            inset,
+            controls.floating.anchor
+        )
+        val state = queue.current.value?.playbackState ?: VideoPlaybackState.Paused
+        val opacity = if (bar != None && queue.error == None && winTitle?.active != Some(true))
+            controls.opacity(now, state, bar!!, inset)
+        else
+            1.0
+        context.children()
+        context.place(area, Rect(0.0, 0.0, extent.width, extent.height))
+        val layout = if (windows && inset > 0.0 && extent.width >= 200.0 && extent.height >= inset)
+            Some(WindowsTitleLayout(extent, window.isMaximized ?: false))
+        else
+            None
+        if (layout != None) {
+            winTitle?.place(context, layout!!, opacity > 0.0)
+            map.add(Action.Ignore, Rect(0.0, 0.0, extent.width, inset))
+        } else if (!windows && inset > 0.0) {
+            val region = caption ?:
+                scope.createWindowRegion(WindowRegionKind.Hit(WindowHitRole.Caption))
+            caption = Some(region)
+            context.place(region, Rect(0.0, 0.0, extent.width, inset))
+        }
+        context
+            .draw { paint ->
+                PlayerDrawing(
+                    paint.canvas,
+                    extent,
+                    art,
+                    controls,
+                    queue,
+                    map,
+                    window.isFullscreen,
+                    inset
+                )
+                    .draw(bar, opacity, drop.hover != None)
+                if (layout != None) winTitle?.draw(paint.canvas, art, title, layout!!, opacity)
+            }
+        context
+            .onFrameComplete { result ->
+                if (result.submission == FrameSubmission.Accepted) {
+                    hits = map
+                    updateCursor()
+                    val hidden = !windows && inset > 0.0 && opacity == 0.0
+                    if (titleHidden != hidden) {
+                        titleHidden = hidden
+                        window.setPlayerTitleHidden(hidden)
+                    }
+                }
+            }
+    }
+
+    private fun updateCursor() {
+        val next = if (controls.down?.action == Some(Action.MoveBar))
+            CursorIcon.Grabbing
+        else if (controls.down == None && hits.at(controls.pointer).action == Action.MoveBar)
+            CursorIcon.Grab
+        else
+            CursorIcon.Default
+        if (next == cursor) return
+        window.setCursorIcon(next)
+        cursor = next
+    }
+
+    private fun wake() {
+        controls.lastInput = MonotonicTimeSource.now()
+        scope.requestFrame()
+    }
+
+    private fun show(value: String) {
+        controls.notice = Some(value)
+        dismiss.schedule(MonotonicTimeSource.now() + Duration.milliseconds(1000L))
+        scope.requestFrame()
+    }
+
+    private fun moved(p: LogicalPosition) {
+        val point = Point(p.x, p.y)
+        if (point == controls.pointer) return
+        controls.move(point, MonotonicTimeSource.now())
+        scope.requestFrame()
+    }
+
+    private fun revealCurrent() {
+        val size = window.metrics?.logicalSize ?: return
+        val rows = visibleRows(size.height - top)
+        if (queue.index < controls.firstRow || queue.index >= controls.firstRow + rows)
+            controls.firstRow = scrollStart(queue.index, queue.items.size, rows)
+    }
+
+    private var scrollRemainder = 0.0
+    private fun wheel(point: LogicalPosition, delta: ScrollDelta) {
+        val size = window.metrics?.logicalSize ?: return
+        val lines = when (delta) {
+            case LineDelta(_, val y) -> y
+            case PixelDelta(_, val y) -> y / rowHeight
+        }
+        if (lines == 0.0 || drag.isDragging) return
+        if (controls.panel != Panel.Closed && point.x >= size.width - panelWidth) {
+            if (controls.panel == Panel.Playlist) {
+                scrollRemainder -= lines
+                val rows = scrollRemainder.toLong()
+                scrollRemainder -= rows.toDouble()
+                val visible = visibleRows(size.height - top)
+                val start = scrollStart(controls.firstRow, queue.items.size, visible)
+                controls.firstRow = scrollStart(start + rows, queue.items.size, visible)
+                wake()
+            }
+        } else
+            adjustVolume(lines * 0.05)
+    }
+
+    private fun moveBar(target: Target, sample: DragSample) {
+        val size = window.metrics?.logicalSize ?: return
+        controls
+            .floating
+            .drag(
+                Size(size.width, size.height), controls.panel, top, target.bounds, sample.start,
+                sample.position
+            )
+    }
+
+    private fun gesture(event: DragEvent) {
+        if (!scope.isMounted) return
+        wake()
+        when (event) {
+            case Started(val sample) -> {
+                val target = hits.at(sample.position)
+                controls.down = Some(target)
+                if (target.action == Action.Seek) {
+                    val player = queue.current.value ?: return
+                    val length = player.duration ?: return
+                    if (length > Duration.ZERO) {
+                        controls.scrub = Some(
+                            Scrub(player, length, target.fraction(sample.position.x))
+                        )
+                        preview.schedule(MonotonicTimeSource.now() + Duration.milliseconds(500L))
+                    }
+                } else if (target.action == Action.Volume)
+                    setVolume(target.fraction(sample.position.x))
+            }
+
+            case Moved(val sample) -> {
+                val target = controls.down ?: return
+                if (target.action == Action.MoveBar) {
+                    moveBar(target, sample)
+                    return
+                }
+                if (target.action == Action.Volume) setVolume(target.fraction(sample.position.x))
+                val active = controls.scrub ?: return
+                val next = target.fraction(sample.position.x)
+                if (active.fraction != next) {
+                    active.fraction = next
+                    preview.schedule(MonotonicTimeSource.now() + Duration.milliseconds(500L))
+                }
+            }
+
+            case Ended(val sample) -> {
+                val target = controls.down ?: return
+                controls.down = None
+                if (target.action == Action.MoveBar) {
+                    moveBar(target, sample)
+                    controls.floating.finish(false)
+                } else if (target.action == Action.Seek) {
+                    preview.cancel()
+                    val scrub = controls.scrub ?: return
+                    controls.scrub = None
+                    scrub.fraction = target.fraction(sample.position.x)
+                    scrub.finish(false)
+                } else if (target.action == Action.Volume)
+                    setVolume(target.fraction(sample.position.x))
+                else if (target.action == hits.at(sample.position).action) activate(target.action)
+            }
+
+            case Cancelled(_, _) -> {
+                controls.down = None
+                controls.floating.finish(true)
+                preview.cancel()
+                controls.scrub?.finish(true)
+                controls.scrub = None
+            }
+        }
+    }
+
+    private fun keyboard(key: KeyEvent) {
+        if (key.state != ElementState.Pressed || key.synthetic) return
+        val mods = key.modifiers
+        if (mods.alt) return
+        if (mods.control || mods.superKey) {
+            if (key.isRepeat) return
+            when (key.logicalKey) {
+                case Character("o") -> activate(Action.Open)
+                case Character("w") -> scope.application.requestExit()
+                case Character("q") -> scope.application.requestExit()
+                else -> {}
+            }
+            return
+        }
+        if (drag.isDragging) {
+            if (key.logicalKey == LogicalKey.Named(NamedKey.Escape)) drag.cancel()
+            return
+        }
+        when (key.logicalKey) {
+            case Named(NamedKey.ArrowLeft) ->
+                activate(if (mods.shift) Action.Step(-1L) else Action.Back)
+            case Named(NamedKey.ArrowRight) ->
+                activate(if (mods.shift) Action.Step(1L) else Action.Forward)
+            case Named(NamedKey.ArrowUp) -> adjustVolume(0.05)
+            case Named(NamedKey.ArrowDown) -> adjustVolume(-0.05)
+
+            else -> {
+                if (key.isRepeat) return
+                when (key.logicalKey) {
+                    case Named(NamedKey.Escape) -> {
+                        if (controls.panel != Panel.Closed)
+                            activate(Action.Show(Panel.Closed))
+                        else if (window.isFullscreen) activate(Action.Fullscreen)
+                    }
+
+                    case Named(NamedKey.Space) -> activate(Action.Play)
+                    case Character("m") -> activate(Action.Mute)
+                    case Character("f") -> activate(Action.Fullscreen)
+                    case Character("p") -> activate(Action.Show(Panel.Playlist))
+                    case Character("s") -> activate(Action.Show(Panel.Settings))
+                    case Character("o") -> activate(Action.Open)
+                    else -> {}
+                }
+            }
+        }
+    }
+
+    private fun adjustVolume(change: Double) {
+        val player = queue.current.value ?: return
+        setVolume(unit(player.volume + change))
+    }
+
+    private fun setVolume(value: Double) {
+        val player = queue.current.value ?: return
+        player.volume = value
+        player.muted = false
+        show(f"音量  ${(value * 100.0 + 0.5).toInt()}%")
+        wake()
+    }
+
+    private fun toggleFullscreen() {
+        try {
+            if (window.requestFullscreen(!window.isFullscreen) == RequestStatus.Unsupported)
+                show("此系统不支持全屏")
+        } catch (cause: WindowException) {
+            show(cause.message ?: "无法切换全屏")
+        }
+    }
+
+    private fun activate(action: Action) {
+        wake()
+        when (action) {
+            case Background -> {
+                if (controls.panel != Panel.Closed)
+                    controls.panel = Panel.Closed
+                else if (pendingClick) {
+                    click.cancel()
+                    pendingClick = false
+                    toggleFullscreen()
+                } else if (queue.index >= 0L) {
+                    pendingClick = true
+                    click.schedule(MonotonicTimeSource.now() + Duration.milliseconds(240L))
+                }
+            }
+
+            case Open -> demo.open(false) { message -> show(message) }
+            case Add -> demo.open(true) { message -> show(message) }
+            case Fullscreen -> toggleFullscreen()
+
+            case Show(val panel) -> {
+                if (queue.index < 0L) return
+                controls.panel = if (controls.panel == panel) Panel.Closed else panel
+                revealCurrent()
+            }
+
+            case Select(val i) -> {
+                if (i == queue.index && queue.error == None)
+                    queue.current.value?.play()
+                else
+                    queue.select(i)
+            }
+
+            case Step(val by) -> queue.select(queue.index + by)
+            case Remove(val i) -> queue.remove(i)
+            case Loop(val mode) -> queue.repeat = mode
+            case Position(val mode) -> controls.placement = mode
+            case Time -> controls.remaining = !controls.remaining
+            case AutoHide -> controls.autoHide = !controls.autoHide
+
+            case Pin -> {
+                val level = if (controls.pinned) WindowLevel.Normal else WindowLevel.AlwaysOnTop
+                try {
+                    if (window.setWindowLevel(level) == RequestStatus.Unsupported)
+                        show("此系统不支持置顶")
+                    else
+                        controls.pinned = !controls.pinned
+                } catch (cause: WindowException) {
+                    show(cause.message ?: "无法切换置顶")
+                }
+            }
+
+            case Play -> {
+                if (queue.index < 0L)
+                    demo.open(false) { message -> show(message) }
+                else if (queue.error != None)
+                    queue.select(queue.index)
+                else {
+                    val player = queue.current.value ?: return
+                    player.toggle()
+                    show(if (player.playbackState == VideoPlaybackState.Playing) "播放" else "暂停")
+                }
+            }
+
+            case Mute -> {
+                val player = queue.current.value ?: return
+                player.muted = !player.muted
+                show(if (player.muted) "已静音" else "取消静音")
+            }
+
+            case Back -> seek(-5L)
+            case Forward -> seek(5L)
+            else -> {}
+        }
+    }
+
+    private fun seek(delta: Long) {
+        val player = queue.current.value ?: return
+        val length = player.duration ?: return
+        if (length <= Duration.ZERO) return
+        val requested = player.position + Duration.seconds(delta)
+        val end = targetTime(length, 1.0)
+        val target = if (requested < Duration.ZERO)
+            Duration.ZERO
+        else if (requested > end) end else requested
+        player.seek(target)
+        show((if (delta < 0L) "快退  " else "快进  ") + clockText(target))
+    }
+}

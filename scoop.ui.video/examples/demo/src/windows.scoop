@@ -1,0 +1,167 @@
+package scoop.examples.video
+
+import scoop.graphics.*
+import scoop.graphics.text.TextAlignment
+import scoop.surface.WindowRegionKind
+import scoop.ui.*
+import scoop.window.*
+
+internal val windowsTitleHeight = 36.0
+
+private val buttonWidth = 46.0
+
+// Use the same logical rectangles for painting and Win32 non-client hit tests.
+internal struct WindowsTitleLayout(val size: Size, val maximized: Boolean) {
+    private val edge: Double get() = if (maximized) 0.0 else 5.0
+    val caption: Rect
+        get() = Rect(
+            edge, edge, size.width - 2.0 * edge - 3.0 * buttonWidth, windowsTitleHeight - edge
+        )
+
+    fun button(role: WindowSystemButton): Rect {
+        val slot = when (role) {
+            case Minimize -> 3.0
+            case Maximize -> 2.0
+            case Close -> 1.0
+        }
+        return Rect(
+            size.width - edge - slot * buttonWidth,
+            edge,
+            buttonWidth,
+            windowsTitleHeight - edge
+        )
+    }
+
+    fun resize(side: WindowResizeEdge): Rect {
+        val right = size.width - edge
+        val bottom = size.height - edge
+        return when (side) {
+            case TopLeft -> Rect(0.0, 0.0, edge, edge)
+            case TopRight -> Rect(right, 0.0, edge, edge)
+            case BottomLeft -> Rect(0.0, bottom, edge, edge)
+            case BottomRight -> Rect(right, bottom, edge, edge)
+            case Left -> Rect(0.0, edge, edge, bottom - edge)
+            case Right -> Rect(right, edge, edge, bottom - edge)
+            case Top -> Rect(edge, 0.0, right - edge, edge)
+            case Bottom -> Rect(edge, bottom, right - edge, edge)
+        }
+    }
+
+    // Leave a normal client pointer area under hidden controls. Moving there
+    // wakes playback UI and an invisible close button cannot receive clicks.
+    fun bounds(role: WindowHitRole, visible: Boolean): Rect? = when (role) {
+        case Caption -> if (visible) Some(caption) else None
+        case SystemButton(val action) -> if (visible) Some(button(action)) else None
+        case Resize(val side) -> if (maximized) None else Some(resize(side))
+        case Client ->
+            if (visible)
+                None
+            else
+                Some(
+                    Rect(
+                        edge, edge, size.width - 2.0 * edge, windowsTitleHeight - edge
+                    )
+                )
+    }
+}
+
+private val buttons = [
+    WindowSystemButton.Minimize,
+    WindowSystemButton.Maximize,
+    WindowSystemButton.Close
+]
+
+internal val windowsHitRoles = [
+    WindowHitRole.Caption,
+    WindowHitRole.SystemButton(WindowSystemButton.Minimize),
+    WindowHitRole.SystemButton(WindowSystemButton.Maximize),
+    WindowHitRole.SystemButton(WindowSystemButton.Close),
+    WindowHitRole.Resize(WindowResizeEdge.Left),
+    WindowHitRole.Resize(WindowResizeEdge.Right),
+    WindowHitRole.Resize(WindowResizeEdge.Top),
+    WindowHitRole.Resize(WindowResizeEdge.Bottom),
+    WindowHitRole.Resize(WindowResizeEdge.TopLeft),
+    WindowHitRole.Resize(WindowResizeEdge.TopRight),
+    WindowHitRole.Resize(WindowResizeEdge.BottomLeft),
+    WindowHitRole.Resize(WindowResizeEdge.BottomRight),
+    WindowHitRole.Client
+]
+
+// The native backend turns these roles into HTCAPTION, HT*BUTTON and resize
+// codes. Windows handles move, double-click, button capture and system commands.
+internal class WindowsTitlebar(scope: ComponentScope) {
+    private val regions = Array(windowsHitRoles.size) { i ->
+        scope.createWindowRegion(WindowRegionKind.Hit(windowsHitRoles[i]))
+    }
+    private var hover: WindowSystemButton? = None
+    private var down: WindowSystemButton? = None
+    private var windowed: Boolean? = None
+    val active: Boolean get() = hover != None || down != None
+
+    fun updateFrame(window: Window) {
+        val normal = !window.isFullscreen && window.isMaximized != Some(true)
+        if (windowed == Some(normal)) return
+        window.setPlayerFrameEffects(normal)
+        windowed = Some(normal)
+    }
+
+    fun change(role: WindowSystemButton, over: Boolean, pressed: Boolean) {
+        if (over) hover = Some(role) else if (hover == Some(role)) hover = None
+        if (pressed) down = Some(role) else if (down == Some(role)) down = None
+    }
+
+    fun place(context: SceneContext, layout: WindowsTitleLayout, visible: Boolean) {
+        for (i in 0L..<windowsHitRoles.size) {
+            val rect = layout.bounds(windowsHitRoles[i], visible) ?: continue
+            context.place(regions[i], rect)
+        }
+    }
+
+    fun draw(
+        canvas: Canvas,
+        art: Artwork,
+        title: String,
+        layout: WindowsTitleLayout,
+        opacity: Double
+    ) {
+        if (opacity <= 0.0) return
+        val area = layout.caption
+        art
+            .text(
+                canvas, title, Rect(16.0, area.y, area.width - 24.0, area.height),
+                13.0, 500, white(0.94 * opacity), TextAlignment.Left
+            )
+        for (button in buttons) {
+            val rect = layout.button(button)
+            val over = hover == Some(button)
+            if (over) {
+                val held = down == Some(button)
+                val fill = if (button == WindowSystemButton.Close)
+                    Color(0.91, 0.07, 0.14, if (held) 0.75 else 1.0)
+                else
+                    white(if (held) 0.23 else 0.14)
+                canvas.drawRect(rect, Paint(fill))
+            }
+            val x = rect.x + rect.width / 2.0
+            val y = rect.y + rect.height / 2.0
+            val stroke = Paint(white(opacity), PaintingStyle.Stroke, 1.1)
+            when (button) {
+                case Minimize -> canvas.drawLine(Point(x - 5.0, y), Point(x + 5.0, y), stroke)
+
+                case Maximize -> {
+                    if (layout.maximized) {
+                        canvas.drawRect(Rect(x - 5.0, y - 3.0, 8.0, 8.0), stroke)
+                        canvas.drawLine(Point(x - 3.0, y - 5.0), Point(x + 5.0, y - 5.0), stroke)
+                        canvas.drawLine(Point(x + 5.0, y - 5.0), Point(x + 5.0, y + 3.0), stroke)
+                    } else
+                        canvas.drawRect(centerBox(x, y, 10.0, 10.0), stroke)
+                }
+
+                case Close -> {
+                    canvas.drawLine(Point(x - 5.0, y - 5.0), Point(x + 5.0, y + 5.0), stroke)
+                    canvas.drawLine(Point(x + 5.0, y - 5.0), Point(x - 5.0, y + 5.0), stroke)
+                }
+            }
+        }
+    }
+}

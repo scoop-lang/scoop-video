@@ -1,0 +1,172 @@
+package scoop.examples.video
+
+import scoop.graphics.*
+import scoop.graphics.svg.*
+import scoop.graphics.text.*
+import scoop.ui.ComponentScope
+
+internal val ink = Color(0.96, 0.97, 1.0, 0.94)
+
+internal val secondary = Color(0.9, 0.92, 0.96, 0.72)
+
+internal val accent = Color(0.13, 0.47, 1.0)
+
+internal fun white(alpha: Double): Color = Color(1.0, 1.0, 1.0, alpha)
+
+internal fun Rect.inset(by: Double): Rect = Rect(
+    x + by,
+    y + by,
+    width - by * 2.0,
+    height - by * 2.0
+)
+
+internal fun centerBox(x: Double, y: Double, width: Double, height: Double): Rect = Rect(
+    x - width / 2.0,
+    y - height / 2.0,
+    width,
+    height
+)
+
+internal fun Canvas.round(rect: Rect, radius: Double, color: Color) {
+    drawRoundRect(rect, radius, radius, Paint(color))
+}
+
+internal fun Canvas.border(rect: Rect, radius: Double, color: Color, width: Double = 1.0) {
+    drawRoundRect(rect, radius, radius, Paint(color, PaintingStyle.Stroke, width))
+}
+
+internal fun Canvas.icon(doc: SvgDocument, x: Double, y: Double, size: Double, color: Color = ink) {
+    drawSvg(doc, centerBox(x, y, size, size), SvgDrawOptions(currentColor = Some(color)))
+}
+
+private struct LabelKey(
+    val text: String,
+    val width: Double,
+    val size: Double,
+    val weight: Int,
+    val color: Color,
+    val align: TextAlignment
+)
+
+private struct Label(val key: LabelKey, val layout: TextLayout)
+
+// A bounded cache for the visible labels. Never re-shape timestamps at the video frame rate.
+internal class Artwork(private val scope: ComponentScope) {
+    private val labels = ArrayList<Label>()
+    private val blur = scope.resource { ImageFilter.blur(14.0, 14.0) }
+    private val shade = scope
+        .resource {
+            SvgDocument
+                .parse(
+                    """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1" preserveAspectRatio="none">
+            <defs><linearGradient id="shade" x2="0" y2="1">
+              <stop stop-opacity=".6"/><stop offset=".3" stop-opacity=".42"/>
+              <stop offset="1" stop-opacity="0"/>
+            </linearGradient></defs>
+            <rect width="1" height="1" fill="url(#shade)"/></svg>"""
+                )
+        }
+
+    fun titleShade(canvas: Canvas, bounds: Rect, opacity: Double) {
+        canvas.drawSvg(shade, bounds, SvgDrawOptions(opacity = opacity))
+    }
+
+    init {
+        scope
+            .onDispose {
+                for (label in labels)
+                    label.layout.close()
+            }
+    }
+
+    private fun svg(body: String): SvgDocument = scope
+        .resource {
+            SvgDocument
+                .parse(
+                    """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">""" +
+                        body +
+                        "</svg>"
+                )
+        }
+
+    private fun solid(data: String): SvgDocument = svg(
+        """<path fill="currentColor" stroke="currentColor" stroke-width="1.4" d="""" +
+            data +
+            """"/>"""
+    )
+    val play = solid("M5 3.3Q5 1.7 6.5 2.5L21 11Q22.5 12 21 13L6.5 21.5Q5 22.3 5 20.7Z")
+    val pause = solid("M4 2.5H9.4V21.5H4Z M14.6 2.5H20V21.5H14.6Z")
+    val back = solid("M11 5L1 12L11 19Z M22.5 5L12.5 12L22.5 19Z")
+    val forward = solid("M1.5 5L11.5 12L1.5 19Z M13 5L23 12L13 19Z")
+    val replay = svg("""<path d="M4 9a9 9 0 1 1 0 6M4 3v6h6"/>""")
+    private val speaker = """<path fill="currentColor" d="M2 9H6L11 5V19L6 15H2Z"/>"""
+    val volume = svg(speaker + """<path d="M15 8q3 4 0 8M18 5q6 7 0 14"/>""")
+    val muted = svg(speaker + """<path d="M16 9l6 6m0-6l-6 6"/>""")
+    val fullscreen = svg(
+        """<rect x="1.5" y="4" width="21" height="16" rx="2.2"/><path d="M6 11V8h3m6 8h3v-3M6 8l4.5 4M18 16l-4.5-4"/>"""
+    )
+    val restore = svg(
+        """<path d="M2 8h6V2m8 0v6h6M8 22v-6H2m20 0h-6v6M8 8L3 3m18 0-5 5M3 21l5-5m8 0 5 5"/>"""
+    )
+    val playlist = svg(
+        """<rect x="1.5" y="4" width="21" height="16" rx="2.5"/><path d="M6 8h.2M6 12h.2M6 16h.2M10 8h8M10 12h8M10 16h8"/>"""
+    )
+    val settings = svg(
+        """<path d="M10 2h4l.7 2.6 2 .8 2.4-1.2 2.7 2.8-1.2 2.4.8 2 2.1.6v3l-2.6.8-.8 2 1.1 2.3-2.8 2.7-2.4-1.2-2 .8-.7 2.6h-4l-.7-2.6-2-.8-2.4 1.2-2.7-2.8 1.2-2.4-.8-2L-.5 15v-3l2.6-.8.8-2-1.1-2.3 2.8-2.7L7 5.4l2-.8Z" transform="translate(2.1 .1) scale(.85)"/><circle cx="12" cy="11.8" r="3.7"/>"""
+    )
+    val folder = svg(
+        """<path d="M2 17V6a2 2 0 0 1 2-2h5l2.5 3H19a2 2 0 0 1 2 2v1M2 18l2-6a2 2 0 0 1 2-1.5h15a1.2 1.2 0 0 1 1.1 1.7L20 19a2 2 0 0 1-2 1H4a2 2 0 0 1-2-2Z"/>"""
+    )
+    val plus = svg("""<path d="M4 12h16M12 4v16"/>""")
+    val close = svg("""<path d="M6 6l12 12M18 6L6 18"/>""")
+    val collapse = svg("""<path d="M9 5l7 7-7 7"/>""")
+    val previous = solid("M5 5V19H6.5V5Z M19 5L8 12L19 19Z")
+    val next = solid("M19 5V19H17.5V5Z M5 5L16 12L5 19Z")
+    val repeat = svg(
+        """<path d="M16 2l4 4-4 4M20 6H7q-4 0-4 4v2m5 10l-4-4 4-4m-4 4h13q4 0 4-4v-2"/>"""
+    )
+
+    fun glass(canvas: Canvas, r: Rect, radius: Double, shade: Double) {
+        path { addRoundRect(r, radius, radius) }
+            .use { outline -> canvas.drawBackdrop(outline, blur) }
+        canvas.round(r, radius, Color(0.077, 0.082, 0.099, shade))
+        canvas.border(r.inset(0.5), radius, white(0.15))
+    }
+
+    fun text(
+        canvas: Canvas,
+        value: String,
+        rect: Rect,
+        size: Double = 13.0,
+        weight: Int = 500,
+        color: Color = ink,
+        align: TextAlignment = TextAlignment.Center
+    ) {
+        if (rect.width <= 0.0) return
+        val key = LabelKey(value, rect.width, size, weight, color, align)
+        val layout = label(key)
+        canvas.drawText(layout, Point(rect.x, rect.y + (rect.height - layout.size.height) / 2.0))
+    }
+
+    private fun label(key: LabelKey): TextLayout {
+        for (item in labels)
+            if (item.key == key) return item.layout
+        val layout = Paragraph(
+            scope.defaultFonts, key.text,
+            textStyle {
+                fontSize = key.size
+                color = key.color
+                weight = key.weight
+                features = [FontFeature("tnum")]
+            },
+            paragraphStyle {
+                alignment = key.align
+                maxLines = Some(1L)
+            }
+        )
+            .use { p -> p.layout(key.width) }
+        if (labels.size >= 64L) labels.removeAt(0L).layout.close()
+        labels.add(Label(key, layout))
+        return layout
+    }
+}

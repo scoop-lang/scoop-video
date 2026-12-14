@@ -87,10 +87,11 @@ jobs:
           }
           fetch_locked --workspace --purpose test
           fetch_locked --example demo
+          fetch_locked --example demo --purpose test
           if [[ "$RUNNER_OS" != macOS ]]; then
             fetch_locked --example software --purpose test
           fi
-      - name: Check sources and build the release demo
+      - name: Check sources, build and test the release demo
         run: |
           "$DRIVER" fmt --check --workspace
           "$DRIVER" fmt --check --examples
@@ -98,6 +99,7 @@ jobs:
           flags=()
           if [[ -n "${FFMPEG_LIB:-}" ]]; then flags+=(--library-path "$FFMPEG_LIB"); fi
           "$DRIVER" build --example demo --release --frozen "${flags[@]}"
+          "$DRIVER" test --example demo --release --frozen "${flags[@]}"
       - if: runner.os == 'Linux'
         name: Run the component and software decoder suites on Weston
         env:
