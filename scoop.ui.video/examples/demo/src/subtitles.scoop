@@ -1,6 +1,8 @@
 package scoop.examples.video
 
 import scoop.collections.*
+import scoop.platform.concurrent.ConditionVariable
+import scoop.platform.concurrent.Mutex
 import scoop.platform.concurrent.Thread
 import scoop.platform.fs.*
 import scoop.text.*
@@ -58,15 +60,36 @@ internal class CaptionTrack(
     entries: List<Caption>,
     val preferred: Boolean = false
 ) {
-    private val cues = entries.sortedBy { c -> c.start }
+    private var cues = entries.sortedBy { c -> c.start }
     private val ends = ArrayList<Duration>()
     init {
+        indexEnds()
+    }
+
+    private fun indexEnds() {
+        ends.clear()
         var latest = Duration.ZERO
         for (cue in cues) {
             if (cue.end > latest) latest = cue.end
             ends.add(latest)
         }
     }
+
+    // The overlay keeps this track instance across batches. Retain overlapping
+    // dialogues, including a long caption that started before the seek window.
+    fun update(next: CaptionTrack, from: Duration, reset: Boolean) {
+        val merged = ArrayList<Caption>()
+        for (cue in cues) {
+            if (cue.end <= from) continue
+            if (!reset || (cue.start < from && next.cues.none { other -> other == cue }))
+                merged.add(cue)
+        }
+        for (cue in next.cues)
+            merged.add(cue)
+        cues = merged.sortedBy { c -> c.start }
+        indexEnds()
+    }
+
     val empty: Boolean get() = cues.size == 0L
     fun at(position: Duration): List<Caption> {
         var lo = 0L
@@ -138,10 +161,10 @@ internal class SubtitleSelection(val files: Array<Path> = []) {
     var problem: String? = None
     val current: CaptionTrack? get() = if (selected < 0L) None else Some(tracks[selected])
 
-    fun add(batch: List<CaptionTrack>) {
+    fun add(batch: List<CaptionTrack>, includeEmpty: Boolean = false) {
         val auto = !chosen && tracks.size == 0L
         for (track in batch) {
-            if (track.empty) continue
+            if (!includeEmpty && track.empty) continue
             tracks.add(track)
             if (auto && (selected < 0L || track.preferred)) index.value = tracks.size - 1L
         }
@@ -179,19 +202,56 @@ internal fun sidecars(video: Path): List<Path> {
         .sortedBy { path -> if (stem(path) == stem(video)) 0 else 1 }
 }
 
-// Only the UI thread changes a selection. Publish small sidecars before
-// starting the potentially much longer container scan.
+// One clock per source. The UI never waits for I/O, and a paused player
+// stops the subtitle reader once it has filled the current window.
+private class SubtitleClock {
+    private val lock = Mutex()
+    private val changed = ConditionVariable(lock)
+    val cancelled = AtomicBoolean(false)
+    private var second = 0L
+
+    fun advance(time: Long) {
+        lock
+            .withLock {
+                if (second != time) {
+                    second = time
+                    changed.signal()
+                }
+                Unit
+            }
+    }
+
+    fun stop() {
+        cancelled.store(true)
+        lock.withLock { changed.signal() }
+    }
+
+    fun request(start: Long, refill: Long): Long? = lock
+        .withLock {
+            while (!cancelled.load() && second >= start && second < refill)
+                changed.await()
+            if (cancelled.load()) None else Some(second)
+        }
+
+    fun obsolete(start: Long, end: Long): Boolean = lock
+        .withLock { cancelled.load() || second < start || second > end }
+}
+
 internal class SubtitleLoader(private val scope: ComponentScope) {
     private var selection: SubtitleSelection? = None
-    private var stop = AtomicBoolean(false)
+    private var clock = SubtitleClock()
     private val workers = ArrayList<Thread>()
     init {
         scope
             .onDispose {
-                stop.store(true)
+                clock.stop()
                 for (worker in workers)
                     worker.join()
             }
+    }
+
+    fun advance(position: Duration) {
+        clock.advance(position.floorSeconds)
     }
 
     fun update(queue: PlaybackQueue) {
@@ -201,28 +261,28 @@ internal class SubtitleLoader(private val scope: ComponentScope) {
             case None -> {}
         }
         selection = Some(next)
-        stop.store(true)
+        clock.stop()
         var i = workers.size
         while (i > 0L) {
             i -= 1L
             if (workers[i].isFinished) workers.removeAt(i).join()
         }
-        val source = queue.current.value?.source ?: return
+        val player = queue.current.value ?: return
+        val source = player.source
         val proxy = scope.application.proxy()
-        val cancelled = AtomicBoolean(false)
-        stop = cancelled
+        val playback = SubtitleClock()
+        playback.advance(player.position.floorSeconds)
+        clock = playback
         val worker = Thread
             .start {
-                load(source, next.files, cancelled) { tracks, message, done ->
-                    if (!cancelled.load())
+                load(source, next.files, playback) { apply ->
+                    if (!playback.cancelled.load())
                         proxy
                             .post { _ ->
-                                if (scope.isMounted && !cancelled.load())
+                                if (scope.isMounted && !playback.cancelled.load())
                                     scope
                                         .dispatch {
-                                            next.add(tracks)
-                                            if (message != None) next.problem = message
-                                            next.loading = !done
+                                            apply(next)
                                             scope.requestFrame()
                                         }
                             }
@@ -234,9 +294,10 @@ internal class SubtitleLoader(private val scope: ComponentScope) {
     private fun load(
         source: Path,
         explicit: Array<Path>,
-        cancelled: AtomicBoolean,
-        publish: (List<CaptionTrack>, String?, Boolean) -> Unit
+        playback: SubtitleClock,
+        publish: ((SubtitleSelection) -> Unit) -> Unit
     ) {
+        val cancelled = playback.cancelled
         val paths = ArrayList<Path>()
         for (file in explicit)
             paths.add(file.normalizeLexically())
@@ -264,21 +325,70 @@ internal class SubtitleLoader(private val scope: ComponentScope) {
         }
         val ext = extension(source)
         val container = ext == "mp4" || ext == "m4v" || ext == "mkv" || ext == "mov"
-        publish(external, issue, !container)
+        val message = issue
+        publish { selection ->
+            selection.add(external)
+            selection.problem = message
+            selection.loading = container
+        }
         if (!container || cancelled.load()) return
         if (!subtitleTracksAvailable()) {
-            publish([], Some("内嵌字幕需要 FFmpeg 9"), true)
+            publish { selection ->
+                selection.problem = Some("内嵌字幕需要 FFmpeg 9")
+                selection.loading = false
+            }
             return
         }
         try {
-            val embedded = ArrayList<CaptionTrack>()
-            for (track in readSubtitleTracks(source) { cancelled.load() }) {
-                if (cancelled.load()) return
-                embedded.add(embeddedTrack(track))
+            SubtitleTrackReader(source)
+                .use { reader ->
+                    val catalog = reader.tracks.map { track -> embeddedTrack(track) }
+                    publish { selection ->
+                        selection.add(catalog, includeEmpty = true)
+                        selection.loading = false
+                    }
+                    if (catalog.size > 0L) follow(reader, playback, catalog, publish)
+                    Unit
+                }
+        } catch (cause: Exception) {
+            val detail = cause.message ?: "未知错误"
+            publish { selection ->
+                selection.problem = Some("读取内嵌字幕失败 · " + detail)
+                selection.loading = false
             }
-            publish(embedded, None, true)
-        } catch (_: Exception) {
-            publish([], Some("无法读取内嵌字幕"), true)
+        }
+    }
+
+    private fun follow(
+        reader: SubtitleTrackReader,
+        playback: SubtitleClock,
+        catalog: List<CaptionTrack>,
+        publish: ((SubtitleSelection) -> Unit) -> Unit
+    ) {
+        var start = 0L
+        var end = 0L
+        // A seek must also find dialogue already on screen. Keep eight
+        // seconds of history, and top up six seconds ahead in three-second steps.
+        while (true) {
+            val time = playback.request(start, end - 3L) ?: return
+            val from = if (time > 8L) time - 8L else 0L
+            val until = time + 6L
+            val reset = time < start || time > end
+            if (reset) reader.seek(Duration.seconds(from))
+            val batch = reader
+                .readUntil(Some(Duration.seconds(until))) { playback.obsolete(from, until) }
+            if (batch.size == 0L) {
+                // Cancellation can leave the demuxer anywhere in a batch.
+                end = -1L
+                continue
+            }
+            val captions = batch.map { track -> embeddedTrack(track) }
+            publish { _ ->
+                for (i in 0L..<captions.size)
+                    catalog[i].update(captions[i], Duration.seconds(from), reset)
+            }
+            start = from
+            end = until
         }
     }
 }

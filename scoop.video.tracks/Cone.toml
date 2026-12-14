@@ -15,6 +15,10 @@ kind = "library"
 "scoop:scoop.test" = "0.1.0"
 
 [native]
+# Distribution libavcodec pulls in libstdc++ and the GNU unwinder even
+# when the subtitle reader is linked without the UI. As in scoop.ui.video,
+# Scoop PM 0.1.0-alpha.3 cannot reparse a packaged conditional native.cxx.
+cxx = true
 c_flags = ["-Wmost", "-Wextra", "-Werror"]
 include = [
     { path = "../scoop.ui.video/third_party/ffmpeg/include", when = { os = ["windows", "darwin"] } },

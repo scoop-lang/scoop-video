@@ -12,6 +12,7 @@
 #define TRACK_FUNCTIONS(X)                                                     \
   X(format, avformat_open_input)                                               \
   X(format, avformat_find_stream_info)                                         \
+  X(format, avformat_seek_file)                                                \
   X(format, avformat_close_input)                                              \
   X(format, av_read_frame)                                                     \
   X(codec, av_packet_alloc)                                                    \
@@ -26,6 +27,7 @@
 SV_FFMPEG_LOADER(SV_FORMAT_LIBRARIES, TRACK_FUNCTIONS)
 #define avformat_open_input sv_avformat_open_input
 #define avformat_find_stream_info sv_avformat_find_stream_info
+#define avformat_seek_file sv_avformat_seek_file
 #define avformat_close_input sv_avformat_close_input
 #define av_read_frame sv_av_read_frame
 #define av_packet_alloc sv_av_packet_alloc
@@ -41,6 +43,7 @@ SV_FFMPEG_LOADER(SV_FORMAT_LIBRARIES, TRACK_FUNCTIONS)
 typedef struct {
   AVFormatContext *format;
   AVPacket *packet;
+  int clock_stream;
   char error[AV_ERROR_MAX_STRING_SIZE];
 } Tracks;
 
@@ -101,6 +104,19 @@ Tracks *sv_tracks_open(const char *path) {
     status = avformat_find_stream_info(input->format, NULL);
   if (status >= 0 && !(input->packet = av_packet_alloc()))
     status = AVERROR(ENOMEM);
+  input->clock_stream = -1;
+  if (status >= 0) {
+    for (unsigned i = 0; i < input->format->nb_streams; ++i) {
+      AVStream *s = input->format->streams[i];
+      if (s->codecpar->codec_type == AVMEDIA_TYPE_VIDEO &&
+          !(s->disposition & AV_DISPOSITION_ATTACHED_PIC)) {
+        input->clock_stream = (int)i;
+        break;
+      }
+      if (s->codecpar->codec_type == AVMEDIA_TYPE_AUDIO && input->clock_stream < 0)
+        input->clock_stream = (int)i;
+    }
+  }
   if (status < 0)
     av_strerror(status, input->error, sizeof(input->error));
   return input;
@@ -122,10 +138,8 @@ static const char *metadata(AVStream *stream, const char *key) {
 Track sv_tracks_info(Tracks *input, int32_t index) {
   AVStream *stream = input->format->streams[index];
   int codec = codec_id(stream);
-  if (!codec) {
-    stream->discard = AVDISCARD_ALL;
+  if (!codec)
     return (Track){0};
-  }
   return (Track){codec,
                  !!(stream->disposition & AV_DISPOSITION_DEFAULT),
                  metadata(stream, "language"),
@@ -134,12 +148,28 @@ Track sv_tracks_info(Tracks *input, int32_t index) {
                  codec == 2 ? stream->codecpar->extradata_size : 0};
 }
 
-// Borrow the packet until the next read. Bound the loop so a caller can
-// interrupt a scan even when the demuxer returns unrelated packets.
-Sample sv_tracks_read(Tracks *input) {
+void sv_tracks_seek(Tracks *input, int64_t position) {
+  AVFormatContext *format = input->format;
+  if (format->start_time != AV_NOPTS_VALUE)
+    position = av_sat_add64(position, format->start_time);
+  int stream = input->clock_stream;
+  if (stream >= 0)
+    position = av_rescale_q(position, AV_TIME_BASE_Q,
+                            format->streams[stream]->time_base);
+  av_packet_unref(input->packet);
+  int result = avformat_seek_file(format, stream, INT64_MIN, position, position,
+                                  AVSEEK_FLAG_BACKWARD);
+  if (result < 0)
+    av_strerror(result, input->error, sizeof(input->error));
+}
+
+// Borrow the packet until the next read. Keep the clock stream enabled:
+// discarding it inside the demuxer can block a single read for minutes
+// of subtitle-free video, making cancellation and seeks unresponsive.
+Sample sv_tracks_read(Tracks *input, int64_t until) {
   AVPacket *p = input->packet;
   AVFormatContext *format = input->format;
-  for (int i = 0; i < 256; ++i) {
+  for (int i = 0; i < 64; ++i) {
     av_packet_unref(p);
     int result = av_read_frame(format, p);
     if (result == AVERROR_EOF)
@@ -149,6 +179,20 @@ Sample sv_tracks_read(Tracks *input) {
       return (Sample){.status = -1};
     }
     AVStream *stream = format->streams[p->stream_index];
+    if (p->stream_index == input->clock_stream && until != INT64_MAX) {
+      // The first reordered pictures can have PTS far ahead of the
+      // interleaved subtitles and no DTS yet.
+      int64_t stamp = p->dts;
+      if (stamp == AV_NOPTS_VALUE && !stream->codecpar->video_delay)
+        stamp = p->pts;
+      if (stamp != AV_NOPTS_VALUE) {
+        int64_t time = av_rescale_q(stamp, stream->time_base, AV_TIME_BASE_Q);
+        if (format->start_time != AV_NOPTS_VALUE)
+          time = av_sat_sub64(time, format->start_time);
+        if (time >= until)
+          return (Sample){.status = 3};
+      }
+    }
     int codec = codec_id(stream);
     if (!codec || p->pts == AV_NOPTS_VALUE || p->duration <= 0)
       continue;

@@ -154,6 +154,7 @@ internal class PlayerWindow(private val demo: Demo, scope: ComponentScope) : Ele
 
     public override fun scene(context: SceneContext, measured: Unit) {
         val extent = context.size
+        loader.advance(queue.current.value?.position ?: Duration.ZERO)
         val now = context.time
         val map = HitMap()
         val inset = top
