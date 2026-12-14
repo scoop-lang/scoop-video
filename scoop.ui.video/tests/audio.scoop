@@ -8,8 +8,64 @@ import scoop.platform.time.sleep
 import scoop.test.*
 import scoop.time.Duration
 
+// Release silence in 20 ms chunks so an underrun can be reproduced without
+// depending on the speed of the filesystem or a particular codec.
+private class BurstyAudio : AudioDecoder {
+    var blocks = 0
+    var finished = false
+    private var frame = 0L
+    public override val availability: AudioAvailability get() = AudioAvailability.Present
+    public override val duration: Duration? get() = None
+    public override fun start(position: Duration) {
+        frame = audioFrame(position)
+    }
+    public override fun poll(samples: MutableArray<Float>): AudioDecodeResult {
+        if (blocks == 0) return if (finished) AudioDecodeResult.Ended else AudioDecodeResult.Pending
+        blocks -= 1
+        val time = frameTime(frame)
+        frame += 960L
+        for (i in 0L..<1920L)
+            samples[i] = 0.0f
+        return AudioDecodeResult.Samples(time, 960)
+    }
+    public override fun stop() {}
+    public override fun close() {}
+}
+
 @Test
 private class AudioDecoderTest {
+    @Test
+    @Ignore("Requires a working default audio output device")
+    fun outputRebuffersAfterDrainingBetweenTicksAndReleasesAShortTail() {
+        val reader = BurstyAudio()
+        val player = VideoController(Path.fromString("bursty.mp4"))
+        VideoAudio(player) { _ -> reader }
+            .use { audio ->
+                reader.blocks = 1
+                audio.pump()
+                assertTrue(audio.pending)
+                reader.blocks = 4
+                audio.pump()
+                assertFalse(audio.pending)
+                audio.setAdvancing(true)
+                sleep(Duration.milliseconds(400L))
+                reader.blocks = 1
+                audio.pump()
+                assertTrue(audio.pending)
+                assertEquals(Some(Duration.milliseconds(100L)), audio.position)
+                reader.finished = true
+                audio.pump()
+                assertFalse(audio.pending)
+                audio.setAdvancing(true)
+                val started = MonotonicTimeSource.markNow()
+                while (!audio.ended && started.elapsedNow() < Duration.seconds(2L)) {
+                    sleep(Duration.milliseconds(5L))
+                    audio.pump()
+                }
+                assertTrue(audio.ended)
+            }
+    }
+
     @Test
     fun stereoAacTimelineAndRestart() {
         val directory = createTempDirectory(prefix = "scoop-video-audio-")

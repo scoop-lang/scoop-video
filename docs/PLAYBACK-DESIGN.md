@@ -9,7 +9,7 @@
 - `VideoDecoder.poll(VideoDecodeRequest)` 在 UI 线程立即返回 `Pending`、带时间戳的 `Frame`、`Ended` 或 `Failed`。请求含媒体位置、运行状态、重播 / 跳转的序号和迟到帧界限。`Pending` 是正常的慢解码状态，不是错误。
 - `VideoFrame` 提供媒体时间、尺寸、绘制及关闭。系统后端使用 NV12 双平面 shader，`ImageVideoFrame` 包装在呈现线程创建的 `Image`。后台软件读者使用 `RgbaVideoFrame` 交付普通 RGBA 像素，第一次绘制时才在 UI 线程创建图像；后台丢弃未呈现的帧不会操作 UI 资源。返回 `Frame` 转移所有权，播放器替换、丢弃和卸载时关闭；一个已转移的帧不得再被生产者释放。
 - `AudioDecoder` 明确区分音轨查询中、存在、不存在及失败，`poll` 将已有的 48 kHz 双声道交错 float32 写入调用方块，返回其时间和实际帧数。无数据时返回 `Pending`，终止时返回 `Ended`。
-- 耗时的普通解码器可以实现 `VideoReader` / `AudioReader`，交给 `AsyncVideoDecoder` / `AsyncAudioDecoder` 在专用线程执行。视频最多保留一个可交付帧及一个未来帧，音频最多保留一个 PCM 块；解码和自定义关闭不在邮箱锁中执行。视频读者允许阻塞，调度器跳过已过期帧，不提前解码完整电影。
+- 耗时的普通解码器可以实现 `VideoReader` / `AudioReader`，交给 `AsyncVideoDecoder` / `AsyncAudioDecoder` 在专用线程执行。视频按每像素 4 字节、96 MiB 参考预算选择 2～12 帧的队列容量。轮询取出最新到期帧，暂停后同一次定位只交付一帧。音频预读到约 2 秒或 128 块。解码和帧释放在队列锁外执行。
 - 异步读者创建、读取、seek 与关闭均在自己的工作线程。`poll` 与暂停不等待解码；`close` 先标记停止、唤醒等待，在邮箱锁外等待已进行中的有限时间读取及资源收尾，迟到结果不再交付。关闭可以等待这一次读取，避免宿主退出时仍有活跃的 managed 工作线程。异步读者的未呈现帧须可在工作线程关闭，`RgbaVideoFrame` 满足此要求。需要 UI 线程资源的 GPU 后端直接实现非阻塞 `VideoDecoder`。
 - 默认系统后端仍由 AVFoundation 提供。软件示例用 FFmpeg 的普通 CPU decoder，经 libswscale / libswresample 转成图像和 PCM；输出和同步消费同一公开接口。
 - 原生视频后端只接受组件选择的时间和运行请求，不再保留另一套音频驱动／播放时钟 API。系统 EOF 明确转为 `Ended`，AVFoundation 请求错误转为 `Failed`，外来异常不穿过该解码 FFI 边界。
@@ -79,8 +79,8 @@ release 验证覆盖系统 NV12、系统音轨、CPU 解码、慢视频丢帧、
 - 视频由 `AsyncVideoDecoder` 在后台运行 FFmpeg 读者。Canvas 是 GLES 设备且 EGL 支持 dma-buf 导入时，按 EGL 设备的 render node 打开 VA-API，在呈现画面的 GPU 上解码。工作线程把解码结果映射成 DRM PRIME。UI 线程首次绘制时为 R8 / GR88 两个平面创建 EGLImage，绑定为 `GL_TEXTURE_2D`，以 `NativeGpuTexture.GLES` 导入后由通用 NV12 着色器采样，不经过 CPU。
 - VA surface 一直保留到 Skia 释放纹理为止。纹理和 EGLImage 的删除排队到 UI 线程，在上下文为当前时执行；工作线程丢弃的帧从未绑定过 GL 对象，可以在任意线程关闭。解码器关闭时先 drain 设备，再回收队列。
 - 不适合着色器的画面会下载到内存，经 libswscale 转为 RGBA，包括 10-bit、非 NV12、全范围、隔行、非左侧 / 中心色度位置及非 BT.709 矩阵。没有 VA-API、驱动不支持或 Canvas 不是 GPU 时，整条流走 CPU 解码。未标注矩阵的 HD 画面按 BT.709 处理，未标注的传递函数按 BT.709 / BT.601 的共同曲线处理，两条路径一致。
-- 音频由 FFmpeg 解码，经 libswresample 转为 48 kHz 双声道。单声道按原电平复制到两个声道，与 AVFoundation 相同（libswresample 默认的单声道中置会衰减 -3 dB）。seek 在音轨上预读 100 ms 再裁剪到目标位置，结果与连续解码逐位一致。结尾按音轨时长截掉编码器填充。时间戳以 48 kHz 帧号返回，相邻块按帧对齐。
-- 连续的 PCM 合并成约 4096 帧的块交给 `AsyncAudioDecoder`。该邮箱只保留一个块，每次 UI 轮询最多取走一块；用 AAC 的 1024 帧块时，UI 低于 47 Hz 就会喂不饱 48 kHz，媒体时钟会被拖慢。
+- 音频由 FFmpeg 解码，经 libswresample 转为 48 kHz 双声道。单声道按原电平复制到两个声道，与 AVFoundation 相同。音频定位时从目标前 100 ms 或更早开始解码，按采样帧裁到目标。MKV 常常只为视频建立索引，因此有视频的 MKV 按视频关键帧定位，避免从头扫描未索引的音轨。结尾按音轨时长截掉编码器填充。
+- 连续的 PCM 合并成约 4096 帧的块交给 `AsyncAudioDecoder`。UI 可连续取出多块，按当前音量缩放后非阻塞提交给 250 ms 的输出队列。默认同步策略在启动和欠载后等待 100 ms 的缓冲，片尾可提前播放余量。
 - 混音器每个设备周期报告一次消费位置，PipeWire 默认周期 1024 帧（21.3 ms），超过 60 fps 的帧间隔。`VideoAudio` 在相邻两次报告之间按单调时钟插值：外推不超过最近一个周期，不超过已提交的数据，报告值不回退。
 - Linux 的解码器没有 AVPlayer 那样的出帧唤醒。播放期间每次帧完成后直接请求下一帧，由合成器的帧回调决定节奏；macOS 保持原来 16 ms 的定时补充。
 

@@ -1,10 +1,24 @@
 #import "audio.h"
 #import <AVFoundation/AVFoundation.h>
 
-enum { SVSampleRate = 48000, SVFrameBytes = 2 * sizeof(float) };
+enum {
+  SVSampleRate = 48000,
+  SVFrameBytes = 2 * sizeof(float),
+  SVReadAhead = 2 * SVSampleRate,
+  SVMaxChunks = 128
+};
 
-// Only the serial worker touches AVAssetReader. A short lock publishes one
-// sample buffer; no decoder work or application callback runs under that lock.
+@interface SVAudioChunk : NSObject {
+@public
+  NSData *data;
+  int64_t frame;
+}
+@end
+@implementation SVAudioChunk
+@end
+
+// Only the serial worker touches AVAssetReader. Keep each buffer's own
+// timestamp so gaps and overlaps survive read-ahead.
 @interface SVAudio : NSObject
 - (instancetype)initWithURL:(NSURL *)url;
 - (int32_t)status;
@@ -24,9 +38,9 @@ enum { SVSampleRate = 48000, SVFrameBytes = 2 * sizeof(float) };
   BOOL _closed, _eof;
   int32_t _status;
   NSString *_error;
-  NSData *_samples;
-  NSUInteger _offset;
-  int64_t _frame;
+  NSMutableArray<SVAudioChunk *> *_chunks;
+  NSUInteger _offset, _queuedFrames;
+  BOOL _filling;
   AVAssetReader *_reader;
   AVAssetReaderAudioMixOutput *_output;
   BOOL _checkedFormat;
@@ -36,6 +50,7 @@ enum { SVSampleRate = 48000, SVFrameBytes = 2 * sizeof(float) };
   if (self) {
     _asset = [AVURLAsset URLAssetWithURL:url options:nil];
     _lock = [NSLock new];
+    _chunks = [NSMutableArray new];
     _queue = dispatch_queue_create("scoop.video.audio", DISPATCH_QUEUE_SERIAL);
     [_asset loadTracksWithMediaType:AVMediaTypeAudio
                   completionHandler:^(NSArray<AVAssetTrack *> *tracks,
@@ -148,13 +163,21 @@ enum { SVSampleRate = 48000, SVFrameBytes = 2 * sizeof(float) };
         [self fail:problem generation:generation];
         return;
       }
+      SVAudioChunk *chunk = [SVAudioChunk new];
+      chunk->data = data;
+      chunk->frame = time.value;
+      BOOL more = NO;
       [_lock lock];
       if (!_closed && generation == _generation) {
-        _samples = data;
-        _offset = 0;
-        _frame = time.value;
+        [_chunks addObject:chunk];
+        _queuedFrames += (NSUInteger)frames;
+        _filling = more = _queuedFrames < SVReadAhead && _chunks.count < SVMaxChunks;
       }
       [_lock unlock];
+      if (more)
+        dispatch_async(_queue, ^{
+          [self next:generation];
+        });
     } @catch (NSException *exception) {
       [self fail:exception.reason ?: @"Audio decode failed"
           generation:generation];
@@ -172,9 +195,11 @@ enum { SVSampleRate = 48000, SVFrameBytes = 2 * sizeof(float) };
   }
   uint64_t generation = ++_generation;
   NSArray<AVAssetTrack *> *tracks = _tracks;
-  _samples = nil;
+  [_chunks removeAllObjects];
+  _queuedFrames = 0;
   _offset = 0;
   _eof = NO;
+  _filling = YES;
   [_lock unlock];
   dispatch_async(_queue, ^{
     @autoreleasepool {
@@ -232,23 +257,30 @@ enum { SVSampleRate = 48000, SVFrameBytes = 2 * sizeof(float) };
     [_lock unlock];
     return (SVAudioBlock){-1, 0};
   }
-  if (!_samples || capacity <= 0) {
+  SVAudioChunk *chunk = _chunks.firstObject;
+  if (!chunk || capacity <= 0) {
     BOOL eof = _eof;
     [_lock unlock];
     return (SVAudioBlock){eof ? -2 : 0, 0};
   }
-  NSUInteger remaining = _samples.length / SVFrameBytes - _offset;
+  NSUInteger remaining = chunk->data.length / SVFrameBytes - _offset;
   int32_t count = (int32_t)MIN(remaining, (NSUInteger)capacity);
-  SVAudioBlock result = {count, _frame + (int64_t)_offset};
-  memcpy(samples, (const char *)_samples.bytes + _offset * SVFrameBytes,
+  SVAudioBlock result = {count, chunk->frame + (int64_t)_offset};
+  memcpy(samples, (const char *)chunk->data.bytes + _offset * SVFrameBytes,
          (size_t)count * SVFrameBytes);
   _offset += (NSUInteger)count;
-  BOOL next = _offset == _samples.length / SVFrameBytes;
+  _queuedFrames -= (NSUInteger)count;
+  if ((NSUInteger)count == remaining) {
+    [_chunks removeObjectAtIndex:0];
+    _offset = 0;
+  }
+  BOOL refill = !_filling && !_eof && _queuedFrames < SVReadAhead &&
+                _chunks.count < SVMaxChunks;
+  if (refill)
+    _filling = YES;
   uint64_t generation = _generation;
-  if (next)
-    _samples = nil;
   [_lock unlock];
-  if (next)
+  if (refill)
     dispatch_async(_queue, ^{
       [self next:generation];
     });
@@ -257,7 +289,9 @@ enum { SVSampleRate = 48000, SVFrameBytes = 2 * sizeof(float) };
 - (void)stop {
   [_lock lock];
   ++_generation;
-  _samples = nil;
+  [_chunks removeAllObjects];
+  _offset = _queuedFrames = 0;
+  _filling = NO;
   _eof = NO;
   [_lock unlock];
   dispatch_async(_queue, ^{
