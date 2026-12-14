@@ -5,10 +5,10 @@ members = ["scoop.ui.video", "scoop.video.srt", "scoop.video.ass", "scoop.video.
 
 [workspace.cone]
 group = "scoop"
-version = "0.1.0"
+version = "0.1.1"
 
 [workspace.dependencies]
-"scoop:scoop.ui.video" = { path = "scoop.ui.video", version = "0.1.0" }
-"scoop:scoop.video.srt" = { path = "scoop.video.srt", version = "0.1.0" }
-"scoop:scoop.video.ass" = { path = "scoop.video.ass", version = "0.1.0" }
-"scoop:scoop.video.tracks" = { path = "scoop.video.tracks", version = "0.1.0" }
+"scoop:scoop.ui.video" = { path = "scoop.ui.video", version = "0.1.1" }
+"scoop:scoop.video.srt" = { path = "scoop.video.srt", version = "0.1.1" }
+"scoop:scoop.video.ass" = { path = "scoop.video.ass", version = "0.1.1" }
+"scoop:scoop.video.tracks" = { path = "scoop.video.tracks", version = "0.1.1" }

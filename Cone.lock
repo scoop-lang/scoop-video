@@ -4,7 +4,7 @@ format = 2
 root = "scoop.ui.video"
 purpose = "production"
 target = "aarch64-apple-darwin"
-root-coordinate = "scoop:scoop.ui.video:0.1.0"
+root-coordinate = "scoop:scoop.ui.video:0.1.1"
 
 [[resolutions.nodes]]
 coordinate = "scoop:scoop.audio:0.1.1"
@@ -159,7 +159,7 @@ archive = "archives/scoop/scoop.text.backend/0.1.0.tar.zst"
 sha256 = "ab8e9b97a6555f9bbaccd938862e49faa6aa9718cb2c6563ed152fca42b38a94"
 
 [[resolutions.nodes]]
-coordinate = "scoop:scoop.ui.video:0.1.0"
+coordinate = "scoop:scoop.ui.video:0.1.1"
 kind = "library"
 dependencies = [
     "scoop:scoop.audio:0.1.1",
@@ -219,7 +219,7 @@ sha256 = "7857bc172aa2e2eeaaa4439a74c1d706cb47140810102daf8d4d11a466ecc4bc"
 root = "scoop.ui.video"
 purpose = "production"
 target = "x86_64-pc-windows-msvc-ucrt"
-root-coordinate = "scoop:scoop.ui.video:0.1.0"
+root-coordinate = "scoop:scoop.ui.video:0.1.1"
 
 [[resolutions.nodes]]
 coordinate = "scoop:scoop.audio:0.1.1"
@@ -374,7 +374,7 @@ archive = "archives/scoop/scoop.text.backend/0.1.1.tar.zst"
 sha256 = "6bb4e200aec9f5bc663a9cf8d80ab2dff733a30599a22d0ef3e50ae02ffd58ee"
 
 [[resolutions.nodes]]
-coordinate = "scoop:scoop.ui.video:0.1.0"
+coordinate = "scoop:scoop.ui.video:0.1.1"
 kind = "library"
 dependencies = [
     "scoop:scoop.audio:0.1.1",
@@ -434,7 +434,7 @@ sha256 = "7857bc172aa2e2eeaaa4439a74c1d706cb47140810102daf8d4d11a466ecc4bc"
 root = "scoop.ui.video"
 purpose = "production"
 target = "x86_64-unknown-linux-gnu"
-root-coordinate = "scoop:scoop.ui.video:0.1.0"
+root-coordinate = "scoop:scoop.ui.video:0.1.1"
 
 [[resolutions.nodes]]
 coordinate = "scoop:scoop.audio:0.1.1"
@@ -589,7 +589,7 @@ archive = "archives/scoop/scoop.text.backend/0.1.1.tar.zst"
 sha256 = "6bb4e200aec9f5bc663a9cf8d80ab2dff733a30599a22d0ef3e50ae02ffd58ee"
 
 [[resolutions.nodes]]
-coordinate = "scoop:scoop.ui.video:0.1.0"
+coordinate = "scoop:scoop.ui.video:0.1.1"
 kind = "library"
 dependencies = [
     "scoop:scoop.audio:0.1.1",
@@ -650,7 +650,7 @@ sha256 = "7857bc172aa2e2eeaaa4439a74c1d706cb47140810102daf8d4d11a466ecc4bc"
 root = "scoop.ui.video"
 purpose = "test"
 target = "aarch64-apple-darwin"
-root-coordinate = "scoop:scoop.ui.video:0.1.0"
+root-coordinate = "scoop:scoop.ui.video:0.1.1"
 
 [[resolutions.nodes]]
 coordinate = "scoop:scoop.audio:0.1.1"
@@ -815,7 +815,7 @@ archive = "archives/scoop/scoop.text.backend/0.1.0.tar.zst"
 sha256 = "ab8e9b97a6555f9bbaccd938862e49faa6aa9718cb2c6563ed152fca42b38a94"
 
 [[resolutions.nodes]]
-coordinate = "scoop:scoop.ui.video:0.1.0"
+coordinate = "scoop:scoop.ui.video:0.1.1"
 kind = "library"
 dependencies = [
     "scoop:scoop.audio:0.1.1",
@@ -875,7 +875,7 @@ sha256 = "7857bc172aa2e2eeaaa4439a74c1d706cb47140810102daf8d4d11a466ecc4bc"
 root = "scoop.ui.video"
 purpose = "test"
 target = "x86_64-pc-windows-msvc-ucrt"
-root-coordinate = "scoop:scoop.ui.video:0.1.0"
+root-coordinate = "scoop:scoop.ui.video:0.1.1"
 
 [[resolutions.nodes]]
 coordinate = "scoop:scoop.audio:0.1.1"
@@ -1040,7 +1040,7 @@ archive = "archives/scoop/scoop.text.backend/0.1.1.tar.zst"
 sha256 = "6bb4e200aec9f5bc663a9cf8d80ab2dff733a30599a22d0ef3e50ae02ffd58ee"
 
 [[resolutions.nodes]]
-coordinate = "scoop:scoop.ui.video:0.1.0"
+coordinate = "scoop:scoop.ui.video:0.1.1"
 kind = "library"
 dependencies = [
     "scoop:scoop.audio:0.1.1",
@@ -1100,7 +1100,7 @@ sha256 = "7857bc172aa2e2eeaaa4439a74c1d706cb47140810102daf8d4d11a466ecc4bc"
 root = "scoop.ui.video"
 purpose = "test"
 target = "x86_64-unknown-linux-gnu"
-root-coordinate = "scoop:scoop.ui.video:0.1.0"
+root-coordinate = "scoop:scoop.ui.video:0.1.1"
 
 [[resolutions.nodes]]
 coordinate = "scoop:scoop.audio:0.1.1"
@@ -1265,7 +1265,7 @@ archive = "archives/scoop/scoop.text.backend/0.1.1.tar.zst"
 sha256 = "6bb4e200aec9f5bc663a9cf8d80ab2dff733a30599a22d0ef3e50ae02ffd58ee"
 
 [[resolutions.nodes]]
-coordinate = "scoop:scoop.ui.video:0.1.0"
+coordinate = "scoop:scoop.ui.video:0.1.1"
 kind = "library"
 dependencies = [
     "scoop:scoop.audio:0.1.1",
@@ -1326,10 +1326,10 @@ sha256 = "7857bc172aa2e2eeaaa4439a74c1d706cb47140810102daf8d4d11a466ecc4bc"
 root = "scoop.ui.video/examples/demo"
 purpose = "production"
 target = "aarch64-apple-darwin"
-root-coordinate = "scoop.examples:video-demo:0.1.0"
+root-coordinate = "scoop.examples:video-demo:0.1.1"
 
 [[resolutions.nodes]]
-coordinate = "scoop.examples:video-demo:0.1.0"
+coordinate = "scoop.examples:video-demo:0.1.1"
 kind = "executable"
 dependencies = [
     "scoop:scoop.core:0.1.0",
@@ -1340,11 +1340,11 @@ dependencies = [
     "scoop:scoop.std:0.1.0",
     "scoop:scoop.surface:0.1.0",
     "scoop:scoop.ui.component:0.1.0",
-    "scoop:scoop.ui.video:0.1.0",
+    "scoop:scoop.ui.video:0.1.1",
     "scoop:scoop.ui:0.1.0",
-    "scoop:scoop.video.ass:0.1.0",
-    "scoop:scoop.video.srt:0.1.0",
-    "scoop:scoop.video.tracks:0.1.0",
+    "scoop:scoop.video.ass:0.1.1",
+    "scoop:scoop.video.srt:0.1.1",
+    "scoop:scoop.video.tracks:0.1.1",
     "scoop:scoop.window:0.1.0",
 ]
 test-dependencies = []
@@ -1585,7 +1585,7 @@ archive = "archives/scoop/scoop.ui.style/0.1.0.tar.zst"
 sha256 = "73f65107feb353b64877c05dd8aaf040fc3d89e710ab688b7134ffeeeb86df10"
 
 [[resolutions.nodes]]
-coordinate = "scoop:scoop.ui.video:0.1.0"
+coordinate = "scoop:scoop.ui.video:0.1.1"
 kind = "library"
 dependencies = [
     "scoop:scoop.audio:0.1.1",
@@ -1626,7 +1626,7 @@ archive = "archives/scoop/scoop.ui/0.1.0.tar.zst"
 sha256 = "a5f0d83f902e013ceabe0d72de8ef185d50ea2e6daada1a444ed23d23436647d"
 
 [[resolutions.nodes]]
-coordinate = "scoop:scoop.video.ass:0.1.0"
+coordinate = "scoop:scoop.video.ass:0.1.1"
 kind = "library"
 dependencies = [
     "scoop:scoop.core:0.1.0",
@@ -1639,7 +1639,7 @@ kind = "path"
 path = "scoop.video.ass"
 
 [[resolutions.nodes]]
-coordinate = "scoop:scoop.video.srt:0.1.0"
+coordinate = "scoop:scoop.video.srt:0.1.1"
 kind = "library"
 dependencies = [
     "scoop:scoop.core:0.1.0",
@@ -1652,7 +1652,7 @@ kind = "path"
 path = "scoop.video.srt"
 
 [[resolutions.nodes]]
-coordinate = "scoop:scoop.video.tracks:0.1.0"
+coordinate = "scoop:scoop.video.tracks:0.1.1"
 kind = "library"
 dependencies = [
     "scoop:scoop.core:0.1.0",
@@ -1685,10 +1685,10 @@ sha256 = "7857bc172aa2e2eeaaa4439a74c1d706cb47140810102daf8d4d11a466ecc4bc"
 root = "scoop.ui.video/examples/demo"
 purpose = "production"
 target = "x86_64-pc-windows-msvc-ucrt"
-root-coordinate = "scoop.examples:video-demo:0.1.0"
+root-coordinate = "scoop.examples:video-demo:0.1.1"
 
 [[resolutions.nodes]]
-coordinate = "scoop.examples:video-demo:0.1.0"
+coordinate = "scoop.examples:video-demo:0.1.1"
 kind = "executable"
 dependencies = [
     "scoop:scoop.core:0.1.0",
@@ -1699,11 +1699,11 @@ dependencies = [
     "scoop:scoop.std:0.1.0",
     "scoop:scoop.surface:0.1.1",
     "scoop:scoop.ui.component:0.1.1",
-    "scoop:scoop.ui.video:0.1.0",
+    "scoop:scoop.ui.video:0.1.1",
     "scoop:scoop.ui:0.1.1",
-    "scoop:scoop.video.ass:0.1.0",
-    "scoop:scoop.video.srt:0.1.0",
-    "scoop:scoop.video.tracks:0.1.0",
+    "scoop:scoop.video.ass:0.1.1",
+    "scoop:scoop.video.srt:0.1.1",
+    "scoop:scoop.video.tracks:0.1.1",
     "scoop:scoop.window:0.1.0",
 ]
 test-dependencies = []
@@ -1944,7 +1944,7 @@ archive = "archives/scoop/scoop.ui.style/0.1.1.tar.zst"
 sha256 = "d727c902b8facf20f62020dd8dcc28ecb8636fac347b802782369f78bea51067"
 
 [[resolutions.nodes]]
-coordinate = "scoop:scoop.ui.video:0.1.0"
+coordinate = "scoop:scoop.ui.video:0.1.1"
 kind = "library"
 dependencies = [
     "scoop:scoop.audio:0.1.1",
@@ -1985,7 +1985,7 @@ archive = "archives/scoop/scoop.ui/0.1.1.tar.zst"
 sha256 = "24159e7a03262d0a01f1478100ff19c004f4871b81d350d1c799063ca22b3b8f"
 
 [[resolutions.nodes]]
-coordinate = "scoop:scoop.video.ass:0.1.0"
+coordinate = "scoop:scoop.video.ass:0.1.1"
 kind = "library"
 dependencies = [
     "scoop:scoop.core:0.1.0",
@@ -1998,7 +1998,7 @@ kind = "path"
 path = "scoop.video.ass"
 
 [[resolutions.nodes]]
-coordinate = "scoop:scoop.video.srt:0.1.0"
+coordinate = "scoop:scoop.video.srt:0.1.1"
 kind = "library"
 dependencies = [
     "scoop:scoop.core:0.1.0",
@@ -2011,7 +2011,7 @@ kind = "path"
 path = "scoop.video.srt"
 
 [[resolutions.nodes]]
-coordinate = "scoop:scoop.video.tracks:0.1.0"
+coordinate = "scoop:scoop.video.tracks:0.1.1"
 kind = "library"
 dependencies = [
     "scoop:scoop.core:0.1.0",
@@ -2044,10 +2044,10 @@ sha256 = "7857bc172aa2e2eeaaa4439a74c1d706cb47140810102daf8d4d11a466ecc4bc"
 root = "scoop.ui.video/examples/demo"
 purpose = "production"
 target = "x86_64-unknown-linux-gnu"
-root-coordinate = "scoop.examples:video-demo:0.1.0"
+root-coordinate = "scoop.examples:video-demo:0.1.1"
 
 [[resolutions.nodes]]
-coordinate = "scoop.examples:video-demo:0.1.0"
+coordinate = "scoop.examples:video-demo:0.1.1"
 kind = "executable"
 dependencies = [
     "scoop:scoop.core:0.1.0",
@@ -2058,11 +2058,11 @@ dependencies = [
     "scoop:scoop.std:0.1.0",
     "scoop:scoop.surface:0.1.1",
     "scoop:scoop.ui.component:0.1.1",
-    "scoop:scoop.ui.video:0.1.0",
+    "scoop:scoop.ui.video:0.1.1",
     "scoop:scoop.ui:0.1.1",
-    "scoop:scoop.video.ass:0.1.0",
-    "scoop:scoop.video.srt:0.1.0",
-    "scoop:scoop.video.tracks:0.1.0",
+    "scoop:scoop.video.ass:0.1.1",
+    "scoop:scoop.video.srt:0.1.1",
+    "scoop:scoop.video.tracks:0.1.1",
     "scoop:scoop.window:0.1.0",
 ]
 test-dependencies = []
@@ -2303,7 +2303,7 @@ archive = "archives/scoop/scoop.ui.style/0.1.1.tar.zst"
 sha256 = "d727c902b8facf20f62020dd8dcc28ecb8636fac347b802782369f78bea51067"
 
 [[resolutions.nodes]]
-coordinate = "scoop:scoop.ui.video:0.1.0"
+coordinate = "scoop:scoop.ui.video:0.1.1"
 kind = "library"
 dependencies = [
     "scoop:scoop.audio:0.1.1",
@@ -2344,7 +2344,7 @@ archive = "archives/scoop/scoop.ui/0.1.1.tar.zst"
 sha256 = "24159e7a03262d0a01f1478100ff19c004f4871b81d350d1c799063ca22b3b8f"
 
 [[resolutions.nodes]]
-coordinate = "scoop:scoop.video.ass:0.1.0"
+coordinate = "scoop:scoop.video.ass:0.1.1"
 kind = "library"
 dependencies = [
     "scoop:scoop.core:0.1.0",
@@ -2357,7 +2357,7 @@ kind = "path"
 path = "scoop.video.ass"
 
 [[resolutions.nodes]]
-coordinate = "scoop:scoop.video.srt:0.1.0"
+coordinate = "scoop:scoop.video.srt:0.1.1"
 kind = "library"
 dependencies = [
     "scoop:scoop.core:0.1.0",
@@ -2370,7 +2370,7 @@ kind = "path"
 path = "scoop.video.srt"
 
 [[resolutions.nodes]]
-coordinate = "scoop:scoop.video.tracks:0.1.0"
+coordinate = "scoop:scoop.video.tracks:0.1.1"
 kind = "library"
 dependencies = [
     "scoop:scoop.core:0.1.0",
@@ -2404,10 +2404,10 @@ sha256 = "7857bc172aa2e2eeaaa4439a74c1d706cb47140810102daf8d4d11a466ecc4bc"
 root = "scoop.ui.video/examples/demo"
 purpose = "test"
 target = "aarch64-apple-darwin"
-root-coordinate = "scoop.examples:video-demo:0.1.0"
+root-coordinate = "scoop.examples:video-demo:0.1.1"
 
 [[resolutions.nodes]]
-coordinate = "scoop.examples:video-demo:0.1.0"
+coordinate = "scoop.examples:video-demo:0.1.1"
 kind = "executable"
 dependencies = [
     "scoop:scoop.core:0.1.0",
@@ -2418,11 +2418,11 @@ dependencies = [
     "scoop:scoop.std:0.1.0",
     "scoop:scoop.surface:0.1.0",
     "scoop:scoop.ui.component:0.1.0",
-    "scoop:scoop.ui.video:0.1.0",
+    "scoop:scoop.ui.video:0.1.1",
     "scoop:scoop.ui:0.1.0",
-    "scoop:scoop.video.ass:0.1.0",
-    "scoop:scoop.video.srt:0.1.0",
-    "scoop:scoop.video.tracks:0.1.0",
+    "scoop:scoop.video.ass:0.1.1",
+    "scoop:scoop.video.srt:0.1.1",
+    "scoop:scoop.video.tracks:0.1.1",
     "scoop:scoop.window:0.1.0",
 ]
 test-dependencies = ["scoop:scoop.test:0.1.0"]
@@ -2673,7 +2673,7 @@ archive = "archives/scoop/scoop.ui.style/0.1.0.tar.zst"
 sha256 = "73f65107feb353b64877c05dd8aaf040fc3d89e710ab688b7134ffeeeb86df10"
 
 [[resolutions.nodes]]
-coordinate = "scoop:scoop.ui.video:0.1.0"
+coordinate = "scoop:scoop.ui.video:0.1.1"
 kind = "library"
 dependencies = [
     "scoop:scoop.audio:0.1.1",
@@ -2714,7 +2714,7 @@ archive = "archives/scoop/scoop.ui/0.1.0.tar.zst"
 sha256 = "a5f0d83f902e013ceabe0d72de8ef185d50ea2e6daada1a444ed23d23436647d"
 
 [[resolutions.nodes]]
-coordinate = "scoop:scoop.video.ass:0.1.0"
+coordinate = "scoop:scoop.video.ass:0.1.1"
 kind = "library"
 dependencies = [
     "scoop:scoop.core:0.1.0",
@@ -2727,7 +2727,7 @@ kind = "path"
 path = "scoop.video.ass"
 
 [[resolutions.nodes]]
-coordinate = "scoop:scoop.video.srt:0.1.0"
+coordinate = "scoop:scoop.video.srt:0.1.1"
 kind = "library"
 dependencies = [
     "scoop:scoop.core:0.1.0",
@@ -2740,7 +2740,7 @@ kind = "path"
 path = "scoop.video.srt"
 
 [[resolutions.nodes]]
-coordinate = "scoop:scoop.video.tracks:0.1.0"
+coordinate = "scoop:scoop.video.tracks:0.1.1"
 kind = "library"
 dependencies = [
     "scoop:scoop.core:0.1.0",
@@ -2773,10 +2773,10 @@ sha256 = "7857bc172aa2e2eeaaa4439a74c1d706cb47140810102daf8d4d11a466ecc4bc"
 root = "scoop.ui.video/examples/demo"
 purpose = "test"
 target = "x86_64-pc-windows-msvc-ucrt"
-root-coordinate = "scoop.examples:video-demo:0.1.0"
+root-coordinate = "scoop.examples:video-demo:0.1.1"
 
 [[resolutions.nodes]]
-coordinate = "scoop.examples:video-demo:0.1.0"
+coordinate = "scoop.examples:video-demo:0.1.1"
 kind = "executable"
 dependencies = [
     "scoop:scoop.core:0.1.0",
@@ -2787,11 +2787,11 @@ dependencies = [
     "scoop:scoop.std:0.1.0",
     "scoop:scoop.surface:0.1.1",
     "scoop:scoop.ui.component:0.1.1",
-    "scoop:scoop.ui.video:0.1.0",
+    "scoop:scoop.ui.video:0.1.1",
     "scoop:scoop.ui:0.1.1",
-    "scoop:scoop.video.ass:0.1.0",
-    "scoop:scoop.video.srt:0.1.0",
-    "scoop:scoop.video.tracks:0.1.0",
+    "scoop:scoop.video.ass:0.1.1",
+    "scoop:scoop.video.srt:0.1.1",
+    "scoop:scoop.video.tracks:0.1.1",
     "scoop:scoop.window:0.1.0",
 ]
 test-dependencies = ["scoop:scoop.test:0.1.0"]
@@ -3042,7 +3042,7 @@ archive = "archives/scoop/scoop.ui.style/0.1.1.tar.zst"
 sha256 = "d727c902b8facf20f62020dd8dcc28ecb8636fac347b802782369f78bea51067"
 
 [[resolutions.nodes]]
-coordinate = "scoop:scoop.ui.video:0.1.0"
+coordinate = "scoop:scoop.ui.video:0.1.1"
 kind = "library"
 dependencies = [
     "scoop:scoop.audio:0.1.1",
@@ -3083,7 +3083,7 @@ archive = "archives/scoop/scoop.ui/0.1.1.tar.zst"
 sha256 = "24159e7a03262d0a01f1478100ff19c004f4871b81d350d1c799063ca22b3b8f"
 
 [[resolutions.nodes]]
-coordinate = "scoop:scoop.video.ass:0.1.0"
+coordinate = "scoop:scoop.video.ass:0.1.1"
 kind = "library"
 dependencies = [
     "scoop:scoop.core:0.1.0",
@@ -3096,7 +3096,7 @@ kind = "path"
 path = "scoop.video.ass"
 
 [[resolutions.nodes]]
-coordinate = "scoop:scoop.video.srt:0.1.0"
+coordinate = "scoop:scoop.video.srt:0.1.1"
 kind = "library"
 dependencies = [
     "scoop:scoop.core:0.1.0",
@@ -3109,7 +3109,7 @@ kind = "path"
 path = "scoop.video.srt"
 
 [[resolutions.nodes]]
-coordinate = "scoop:scoop.video.tracks:0.1.0"
+coordinate = "scoop:scoop.video.tracks:0.1.1"
 kind = "library"
 dependencies = [
     "scoop:scoop.core:0.1.0",
@@ -3142,10 +3142,10 @@ sha256 = "7857bc172aa2e2eeaaa4439a74c1d706cb47140810102daf8d4d11a466ecc4bc"
 root = "scoop.ui.video/examples/demo"
 purpose = "test"
 target = "x86_64-unknown-linux-gnu"
-root-coordinate = "scoop.examples:video-demo:0.1.0"
+root-coordinate = "scoop.examples:video-demo:0.1.1"
 
 [[resolutions.nodes]]
-coordinate = "scoop.examples:video-demo:0.1.0"
+coordinate = "scoop.examples:video-demo:0.1.1"
 kind = "executable"
 dependencies = [
     "scoop:scoop.core:0.1.0",
@@ -3156,11 +3156,11 @@ dependencies = [
     "scoop:scoop.std:0.1.0",
     "scoop:scoop.surface:0.1.1",
     "scoop:scoop.ui.component:0.1.1",
-    "scoop:scoop.ui.video:0.1.0",
+    "scoop:scoop.ui.video:0.1.1",
     "scoop:scoop.ui:0.1.1",
-    "scoop:scoop.video.ass:0.1.0",
-    "scoop:scoop.video.srt:0.1.0",
-    "scoop:scoop.video.tracks:0.1.0",
+    "scoop:scoop.video.ass:0.1.1",
+    "scoop:scoop.video.srt:0.1.1",
+    "scoop:scoop.video.tracks:0.1.1",
     "scoop:scoop.window:0.1.0",
 ]
 test-dependencies = ["scoop:scoop.test:0.1.0"]
@@ -3411,7 +3411,7 @@ archive = "archives/scoop/scoop.ui.style/0.1.1.tar.zst"
 sha256 = "d727c902b8facf20f62020dd8dcc28ecb8636fac347b802782369f78bea51067"
 
 [[resolutions.nodes]]
-coordinate = "scoop:scoop.ui.video:0.1.0"
+coordinate = "scoop:scoop.ui.video:0.1.1"
 kind = "library"
 dependencies = [
     "scoop:scoop.audio:0.1.1",
@@ -3452,7 +3452,7 @@ archive = "archives/scoop/scoop.ui/0.1.1.tar.zst"
 sha256 = "24159e7a03262d0a01f1478100ff19c004f4871b81d350d1c799063ca22b3b8f"
 
 [[resolutions.nodes]]
-coordinate = "scoop:scoop.video.ass:0.1.0"
+coordinate = "scoop:scoop.video.ass:0.1.1"
 kind = "library"
 dependencies = [
     "scoop:scoop.core:0.1.0",
@@ -3465,7 +3465,7 @@ kind = "path"
 path = "scoop.video.ass"
 
 [[resolutions.nodes]]
-coordinate = "scoop:scoop.video.srt:0.1.0"
+coordinate = "scoop:scoop.video.srt:0.1.1"
 kind = "library"
 dependencies = [
     "scoop:scoop.core:0.1.0",
@@ -3478,7 +3478,7 @@ kind = "path"
 path = "scoop.video.srt"
 
 [[resolutions.nodes]]
-coordinate = "scoop:scoop.video.tracks:0.1.0"
+coordinate = "scoop:scoop.video.tracks:0.1.1"
 kind = "library"
 dependencies = [
     "scoop:scoop.core:0.1.0",
@@ -3512,10 +3512,10 @@ sha256 = "7857bc172aa2e2eeaaa4439a74c1d706cb47140810102daf8d4d11a466ecc4bc"
 root = "scoop.ui.video/examples/software"
 purpose = "production"
 target = "aarch64-apple-darwin"
-root-coordinate = "scoop.examples:video-software:0.1.0"
+root-coordinate = "scoop.examples:video-software:0.1.1"
 
 [[resolutions.nodes]]
-coordinate = "scoop.examples:video-software:0.1.0"
+coordinate = "scoop.examples:video-software:0.1.1"
 kind = "executable"
 dependencies = [
     "scoop:scoop.core:0.1.0",
@@ -3523,7 +3523,7 @@ dependencies = [
     "scoop:scoop.platform:0.1.0",
     "scoop:scoop.std:0.1.0",
     "scoop:scoop.ui.component:0.1.0",
-    "scoop:scoop.ui.video:0.1.0",
+    "scoop:scoop.ui.video:0.1.1",
     "scoop:scoop.ui:0.1.0",
     "scoop:scoop.window:0.1.0",
 ]
@@ -3765,7 +3765,7 @@ archive = "archives/scoop/scoop.ui.style/0.1.0.tar.zst"
 sha256 = "73f65107feb353b64877c05dd8aaf040fc3d89e710ab688b7134ffeeeb86df10"
 
 [[resolutions.nodes]]
-coordinate = "scoop:scoop.ui.video:0.1.0"
+coordinate = "scoop:scoop.ui.video:0.1.1"
 kind = "library"
 dependencies = [
     "scoop:scoop.audio:0.1.1",
@@ -3825,10 +3825,10 @@ sha256 = "7857bc172aa2e2eeaaa4439a74c1d706cb47140810102daf8d4d11a466ecc4bc"
 root = "scoop.ui.video/examples/software"
 purpose = "production"
 target = "x86_64-unknown-linux-gnu"
-root-coordinate = "scoop.examples:video-software:0.1.0"
+root-coordinate = "scoop.examples:video-software:0.1.1"
 
 [[resolutions.nodes]]
-coordinate = "scoop.examples:video-software:0.1.0"
+coordinate = "scoop.examples:video-software:0.1.1"
 kind = "executable"
 dependencies = [
     "scoop:scoop.core:0.1.0",
@@ -3836,7 +3836,7 @@ dependencies = [
     "scoop:scoop.platform:0.1.0",
     "scoop:scoop.std:0.1.0",
     "scoop:scoop.ui.component:0.1.1",
-    "scoop:scoop.ui.video:0.1.0",
+    "scoop:scoop.ui.video:0.1.1",
     "scoop:scoop.ui:0.1.1",
     "scoop:scoop.window:0.1.0",
 ]
@@ -4078,7 +4078,7 @@ archive = "archives/scoop/scoop.ui.style/0.1.1.tar.zst"
 sha256 = "d727c902b8facf20f62020dd8dcc28ecb8636fac347b802782369f78bea51067"
 
 [[resolutions.nodes]]
-coordinate = "scoop:scoop.ui.video:0.1.0"
+coordinate = "scoop:scoop.ui.video:0.1.1"
 kind = "library"
 dependencies = [
     "scoop:scoop.audio:0.1.1",
@@ -4139,10 +4139,10 @@ sha256 = "7857bc172aa2e2eeaaa4439a74c1d706cb47140810102daf8d4d11a466ecc4bc"
 root = "scoop.ui.video/examples/software"
 purpose = "test"
 target = "aarch64-apple-darwin"
-root-coordinate = "scoop.examples:video-software:0.1.0"
+root-coordinate = "scoop.examples:video-software:0.1.1"
 
 [[resolutions.nodes]]
-coordinate = "scoop.examples:video-software:0.1.0"
+coordinate = "scoop.examples:video-software:0.1.1"
 kind = "executable"
 dependencies = [
     "scoop:scoop.core:0.1.0",
@@ -4150,7 +4150,7 @@ dependencies = [
     "scoop:scoop.platform:0.1.0",
     "scoop:scoop.std:0.1.0",
     "scoop:scoop.ui.component:0.1.0",
-    "scoop:scoop.ui.video:0.1.0",
+    "scoop:scoop.ui.video:0.1.1",
     "scoop:scoop.ui:0.1.0",
     "scoop:scoop.window:0.1.0",
 ]
@@ -4402,7 +4402,7 @@ archive = "archives/scoop/scoop.ui.style/0.1.0.tar.zst"
 sha256 = "73f65107feb353b64877c05dd8aaf040fc3d89e710ab688b7134ffeeeb86df10"
 
 [[resolutions.nodes]]
-coordinate = "scoop:scoop.ui.video:0.1.0"
+coordinate = "scoop:scoop.ui.video:0.1.1"
 kind = "library"
 dependencies = [
     "scoop:scoop.audio:0.1.1",
@@ -4462,10 +4462,10 @@ sha256 = "7857bc172aa2e2eeaaa4439a74c1d706cb47140810102daf8d4d11a466ecc4bc"
 root = "scoop.ui.video/examples/software"
 purpose = "test"
 target = "x86_64-pc-windows-msvc-ucrt"
-root-coordinate = "scoop.examples:video-software:0.1.0"
+root-coordinate = "scoop.examples:video-software:0.1.1"
 
 [[resolutions.nodes]]
-coordinate = "scoop.examples:video-software:0.1.0"
+coordinate = "scoop.examples:video-software:0.1.1"
 kind = "executable"
 dependencies = [
     "scoop:scoop.core:0.1.0",
@@ -4473,7 +4473,7 @@ dependencies = [
     "scoop:scoop.platform:0.1.0",
     "scoop:scoop.std:0.1.0",
     "scoop:scoop.ui.component:0.1.1",
-    "scoop:scoop.ui.video:0.1.0",
+    "scoop:scoop.ui.video:0.1.1",
     "scoop:scoop.ui:0.1.1",
     "scoop:scoop.window:0.1.0",
 ]
@@ -4725,7 +4725,7 @@ archive = "archives/scoop/scoop.ui.style/0.1.1.tar.zst"
 sha256 = "d727c902b8facf20f62020dd8dcc28ecb8636fac347b802782369f78bea51067"
 
 [[resolutions.nodes]]
-coordinate = "scoop:scoop.ui.video:0.1.0"
+coordinate = "scoop:scoop.ui.video:0.1.1"
 kind = "library"
 dependencies = [
     "scoop:scoop.audio:0.1.1",
@@ -4785,10 +4785,10 @@ sha256 = "7857bc172aa2e2eeaaa4439a74c1d706cb47140810102daf8d4d11a466ecc4bc"
 root = "scoop.ui.video/examples/software"
 purpose = "test"
 target = "x86_64-unknown-linux-gnu"
-root-coordinate = "scoop.examples:video-software:0.1.0"
+root-coordinate = "scoop.examples:video-software:0.1.1"
 
 [[resolutions.nodes]]
-coordinate = "scoop.examples:video-software:0.1.0"
+coordinate = "scoop.examples:video-software:0.1.1"
 kind = "executable"
 dependencies = [
     "scoop:scoop.core:0.1.0",
@@ -4796,7 +4796,7 @@ dependencies = [
     "scoop:scoop.platform:0.1.0",
     "scoop:scoop.std:0.1.0",
     "scoop:scoop.ui.component:0.1.1",
-    "scoop:scoop.ui.video:0.1.0",
+    "scoop:scoop.ui.video:0.1.1",
     "scoop:scoop.ui:0.1.1",
     "scoop:scoop.window:0.1.0",
 ]
@@ -5048,7 +5048,7 @@ archive = "archives/scoop/scoop.ui.style/0.1.1.tar.zst"
 sha256 = "d727c902b8facf20f62020dd8dcc28ecb8636fac347b802782369f78bea51067"
 
 [[resolutions.nodes]]
-coordinate = "scoop:scoop.ui.video:0.1.0"
+coordinate = "scoop:scoop.ui.video:0.1.1"
 kind = "library"
 dependencies = [
     "scoop:scoop.audio:0.1.1",
@@ -5109,16 +5109,16 @@ sha256 = "7857bc172aa2e2eeaaa4439a74c1d706cb47140810102daf8d4d11a466ecc4bc"
 root = "scoop.ui.video/examples/ui"
 purpose = "production"
 target = "aarch64-apple-darwin"
-root-coordinate = "scoop.examples:scoop-video-ui:0.1.0"
+root-coordinate = "scoop.examples:scoop-video-ui:0.1.1"
 
 [[resolutions.nodes]]
-coordinate = "scoop.examples:scoop-video-ui:0.1.0"
+coordinate = "scoop.examples:scoop-video-ui:0.1.1"
 kind = "executable"
 dependencies = [
     "scoop:scoop.core:0.1.0",
     "scoop:scoop.platform:0.1.0",
     "scoop:scoop.surface:0.1.0",
-    "scoop:scoop.ui.video:0.1.0",
+    "scoop:scoop.ui.video:0.1.1",
     "scoop:scoop.ui:0.1.0",
     "scoop:scoop.window:0.1.0",
 ]
@@ -5281,7 +5281,7 @@ archive = "archives/scoop/scoop.text.backend/0.1.0.tar.zst"
 sha256 = "ab8e9b97a6555f9bbaccd938862e49faa6aa9718cb2c6563ed152fca42b38a94"
 
 [[resolutions.nodes]]
-coordinate = "scoop:scoop.ui.video:0.1.0"
+coordinate = "scoop:scoop.ui.video:0.1.1"
 kind = "library"
 dependencies = [
     "scoop:scoop.audio:0.1.1",
@@ -5341,7 +5341,7 @@ sha256 = "7857bc172aa2e2eeaaa4439a74c1d706cb47140810102daf8d4d11a466ecc4bc"
 root = "scoop.video.ass"
 purpose = "production"
 target = "aarch64-apple-darwin"
-root-coordinate = "scoop:scoop.video.ass:0.1.0"
+root-coordinate = "scoop:scoop.video.ass:0.1.1"
 
 [[resolutions.nodes]]
 coordinate = "scoop:scoop.core:0.1.0"
@@ -5364,7 +5364,7 @@ kind = "sysroot"
 name = "scoop.std"
 
 [[resolutions.nodes]]
-coordinate = "scoop:scoop.video.ass:0.1.0"
+coordinate = "scoop:scoop.video.ass:0.1.1"
 kind = "library"
 dependencies = [
     "scoop:scoop.core:0.1.0",
@@ -5380,7 +5380,7 @@ path = "scoop.video.ass"
 root = "scoop.video.ass"
 purpose = "production"
 target = "x86_64-pc-windows-msvc-ucrt"
-root-coordinate = "scoop:scoop.video.ass:0.1.0"
+root-coordinate = "scoop:scoop.video.ass:0.1.1"
 
 [[resolutions.nodes]]
 coordinate = "scoop:scoop.core:0.1.0"
@@ -5403,7 +5403,7 @@ kind = "sysroot"
 name = "scoop.std"
 
 [[resolutions.nodes]]
-coordinate = "scoop:scoop.video.ass:0.1.0"
+coordinate = "scoop:scoop.video.ass:0.1.1"
 kind = "library"
 dependencies = [
     "scoop:scoop.core:0.1.0",
@@ -5419,7 +5419,7 @@ path = "scoop.video.ass"
 root = "scoop.video.ass"
 purpose = "production"
 target = "x86_64-unknown-linux-gnu"
-root-coordinate = "scoop:scoop.video.ass:0.1.0"
+root-coordinate = "scoop:scoop.video.ass:0.1.1"
 
 [[resolutions.nodes]]
 coordinate = "scoop:scoop.core:0.1.0"
@@ -5442,7 +5442,7 @@ kind = "sysroot"
 name = "scoop.std"
 
 [[resolutions.nodes]]
-coordinate = "scoop:scoop.video.ass:0.1.0"
+coordinate = "scoop:scoop.video.ass:0.1.1"
 kind = "library"
 dependencies = [
     "scoop:scoop.core:0.1.0",
@@ -5458,7 +5458,7 @@ path = "scoop.video.ass"
 root = "scoop.video.ass"
 purpose = "test"
 target = "aarch64-apple-darwin"
-root-coordinate = "scoop:scoop.video.ass:0.1.0"
+root-coordinate = "scoop:scoop.video.ass:0.1.1"
 
 [[resolutions.nodes]]
 coordinate = "scoop:scoop.core:0.1.0"
@@ -5491,7 +5491,7 @@ kind = "sysroot"
 name = "scoop.test"
 
 [[resolutions.nodes]]
-coordinate = "scoop:scoop.video.ass:0.1.0"
+coordinate = "scoop:scoop.video.ass:0.1.1"
 kind = "library"
 dependencies = [
     "scoop:scoop.core:0.1.0",
@@ -5507,7 +5507,7 @@ path = "scoop.video.ass"
 root = "scoop.video.ass"
 purpose = "test"
 target = "x86_64-pc-windows-msvc-ucrt"
-root-coordinate = "scoop:scoop.video.ass:0.1.0"
+root-coordinate = "scoop:scoop.video.ass:0.1.1"
 
 [[resolutions.nodes]]
 coordinate = "scoop:scoop.core:0.1.0"
@@ -5540,7 +5540,7 @@ kind = "sysroot"
 name = "scoop.test"
 
 [[resolutions.nodes]]
-coordinate = "scoop:scoop.video.ass:0.1.0"
+coordinate = "scoop:scoop.video.ass:0.1.1"
 kind = "library"
 dependencies = [
     "scoop:scoop.core:0.1.0",
@@ -5556,7 +5556,7 @@ path = "scoop.video.ass"
 root = "scoop.video.ass"
 purpose = "test"
 target = "x86_64-unknown-linux-gnu"
-root-coordinate = "scoop:scoop.video.ass:0.1.0"
+root-coordinate = "scoop:scoop.video.ass:0.1.1"
 
 [[resolutions.nodes]]
 coordinate = "scoop:scoop.core:0.1.0"
@@ -5589,7 +5589,7 @@ kind = "sysroot"
 name = "scoop.test"
 
 [[resolutions.nodes]]
-coordinate = "scoop:scoop.video.ass:0.1.0"
+coordinate = "scoop:scoop.video.ass:0.1.1"
 kind = "library"
 dependencies = [
     "scoop:scoop.core:0.1.0",
@@ -5605,7 +5605,7 @@ path = "scoop.video.ass"
 root = "scoop.video.srt"
 purpose = "production"
 target = "aarch64-apple-darwin"
-root-coordinate = "scoop:scoop.video.srt:0.1.0"
+root-coordinate = "scoop:scoop.video.srt:0.1.1"
 
 [[resolutions.nodes]]
 coordinate = "scoop:scoop.core:0.1.0"
@@ -5628,7 +5628,7 @@ kind = "sysroot"
 name = "scoop.std"
 
 [[resolutions.nodes]]
-coordinate = "scoop:scoop.video.srt:0.1.0"
+coordinate = "scoop:scoop.video.srt:0.1.1"
 kind = "library"
 dependencies = [
     "scoop:scoop.core:0.1.0",
@@ -5644,7 +5644,7 @@ path = "scoop.video.srt"
 root = "scoop.video.srt"
 purpose = "production"
 target = "x86_64-pc-windows-msvc-ucrt"
-root-coordinate = "scoop:scoop.video.srt:0.1.0"
+root-coordinate = "scoop:scoop.video.srt:0.1.1"
 
 [[resolutions.nodes]]
 coordinate = "scoop:scoop.core:0.1.0"
@@ -5667,7 +5667,7 @@ kind = "sysroot"
 name = "scoop.std"
 
 [[resolutions.nodes]]
-coordinate = "scoop:scoop.video.srt:0.1.0"
+coordinate = "scoop:scoop.video.srt:0.1.1"
 kind = "library"
 dependencies = [
     "scoop:scoop.core:0.1.0",
@@ -5683,7 +5683,7 @@ path = "scoop.video.srt"
 root = "scoop.video.srt"
 purpose = "production"
 target = "x86_64-unknown-linux-gnu"
-root-coordinate = "scoop:scoop.video.srt:0.1.0"
+root-coordinate = "scoop:scoop.video.srt:0.1.1"
 
 [[resolutions.nodes]]
 coordinate = "scoop:scoop.core:0.1.0"
@@ -5706,7 +5706,7 @@ kind = "sysroot"
 name = "scoop.std"
 
 [[resolutions.nodes]]
-coordinate = "scoop:scoop.video.srt:0.1.0"
+coordinate = "scoop:scoop.video.srt:0.1.1"
 kind = "library"
 dependencies = [
     "scoop:scoop.core:0.1.0",
@@ -5722,7 +5722,7 @@ path = "scoop.video.srt"
 root = "scoop.video.srt"
 purpose = "test"
 target = "aarch64-apple-darwin"
-root-coordinate = "scoop:scoop.video.srt:0.1.0"
+root-coordinate = "scoop:scoop.video.srt:0.1.1"
 
 [[resolutions.nodes]]
 coordinate = "scoop:scoop.core:0.1.0"
@@ -5755,7 +5755,7 @@ kind = "sysroot"
 name = "scoop.test"
 
 [[resolutions.nodes]]
-coordinate = "scoop:scoop.video.srt:0.1.0"
+coordinate = "scoop:scoop.video.srt:0.1.1"
 kind = "library"
 dependencies = [
     "scoop:scoop.core:0.1.0",
@@ -5771,7 +5771,7 @@ path = "scoop.video.srt"
 root = "scoop.video.srt"
 purpose = "test"
 target = "x86_64-pc-windows-msvc-ucrt"
-root-coordinate = "scoop:scoop.video.srt:0.1.0"
+root-coordinate = "scoop:scoop.video.srt:0.1.1"
 
 [[resolutions.nodes]]
 coordinate = "scoop:scoop.core:0.1.0"
@@ -5804,7 +5804,7 @@ kind = "sysroot"
 name = "scoop.test"
 
 [[resolutions.nodes]]
-coordinate = "scoop:scoop.video.srt:0.1.0"
+coordinate = "scoop:scoop.video.srt:0.1.1"
 kind = "library"
 dependencies = [
     "scoop:scoop.core:0.1.0",
@@ -5820,7 +5820,7 @@ path = "scoop.video.srt"
 root = "scoop.video.srt"
 purpose = "test"
 target = "x86_64-unknown-linux-gnu"
-root-coordinate = "scoop:scoop.video.srt:0.1.0"
+root-coordinate = "scoop:scoop.video.srt:0.1.1"
 
 [[resolutions.nodes]]
 coordinate = "scoop:scoop.core:0.1.0"
@@ -5853,7 +5853,7 @@ kind = "sysroot"
 name = "scoop.test"
 
 [[resolutions.nodes]]
-coordinate = "scoop:scoop.video.srt:0.1.0"
+coordinate = "scoop:scoop.video.srt:0.1.1"
 kind = "library"
 dependencies = [
     "scoop:scoop.core:0.1.0",
@@ -5869,7 +5869,7 @@ path = "scoop.video.srt"
 root = "scoop.video.tracks"
 purpose = "production"
 target = "aarch64-apple-darwin"
-root-coordinate = "scoop:scoop.video.tracks:0.1.0"
+root-coordinate = "scoop:scoop.video.tracks:0.1.1"
 
 [[resolutions.nodes]]
 coordinate = "scoop:scoop.core:0.1.0"
@@ -5905,7 +5905,7 @@ kind = "sysroot"
 name = "scoop.std"
 
 [[resolutions.nodes]]
-coordinate = "scoop:scoop.video.tracks:0.1.0"
+coordinate = "scoop:scoop.video.tracks:0.1.1"
 kind = "library"
 dependencies = [
     "scoop:scoop.core:0.1.0",
@@ -5922,7 +5922,7 @@ path = "scoop.video.tracks"
 root = "scoop.video.tracks"
 purpose = "production"
 target = "x86_64-pc-windows-msvc-ucrt"
-root-coordinate = "scoop:scoop.video.tracks:0.1.0"
+root-coordinate = "scoop:scoop.video.tracks:0.1.1"
 
 [[resolutions.nodes]]
 coordinate = "scoop:scoop.core:0.1.0"
@@ -5958,7 +5958,7 @@ kind = "sysroot"
 name = "scoop.std"
 
 [[resolutions.nodes]]
-coordinate = "scoop:scoop.video.tracks:0.1.0"
+coordinate = "scoop:scoop.video.tracks:0.1.1"
 kind = "library"
 dependencies = [
     "scoop:scoop.core:0.1.0",
@@ -5975,7 +5975,7 @@ path = "scoop.video.tracks"
 root = "scoop.video.tracks"
 purpose = "production"
 target = "x86_64-unknown-linux-gnu"
-root-coordinate = "scoop:scoop.video.tracks:0.1.0"
+root-coordinate = "scoop:scoop.video.tracks:0.1.1"
 
 [[resolutions.nodes]]
 coordinate = "scoop:scoop.core:0.1.0"
@@ -6011,7 +6011,7 @@ kind = "sysroot"
 name = "scoop.std"
 
 [[resolutions.nodes]]
-coordinate = "scoop:scoop.video.tracks:0.1.0"
+coordinate = "scoop:scoop.video.tracks:0.1.1"
 kind = "library"
 dependencies = [
     "scoop:scoop.core:0.1.0",
@@ -6028,7 +6028,7 @@ path = "scoop.video.tracks"
 root = "scoop.video.tracks"
 purpose = "test"
 target = "aarch64-apple-darwin"
-root-coordinate = "scoop:scoop.video.tracks:0.1.0"
+root-coordinate = "scoop:scoop.video.tracks:0.1.1"
 
 [[resolutions.nodes]]
 coordinate = "scoop:scoop.core:0.1.0"
@@ -6074,7 +6074,7 @@ kind = "sysroot"
 name = "scoop.test"
 
 [[resolutions.nodes]]
-coordinate = "scoop:scoop.video.tracks:0.1.0"
+coordinate = "scoop:scoop.video.tracks:0.1.1"
 kind = "library"
 dependencies = [
     "scoop:scoop.core:0.1.0",
@@ -6091,7 +6091,7 @@ path = "scoop.video.tracks"
 root = "scoop.video.tracks"
 purpose = "test"
 target = "x86_64-pc-windows-msvc-ucrt"
-root-coordinate = "scoop:scoop.video.tracks:0.1.0"
+root-coordinate = "scoop:scoop.video.tracks:0.1.1"
 
 [[resolutions.nodes]]
 coordinate = "scoop:scoop.core:0.1.0"
@@ -6137,7 +6137,7 @@ kind = "sysroot"
 name = "scoop.test"
 
 [[resolutions.nodes]]
-coordinate = "scoop:scoop.video.tracks:0.1.0"
+coordinate = "scoop:scoop.video.tracks:0.1.1"
 kind = "library"
 dependencies = [
     "scoop:scoop.core:0.1.0",
@@ -6154,7 +6154,7 @@ path = "scoop.video.tracks"
 root = "scoop.video.tracks"
 purpose = "test"
 target = "x86_64-unknown-linux-gnu"
-root-coordinate = "scoop:scoop.video.tracks:0.1.0"
+root-coordinate = "scoop:scoop.video.tracks:0.1.1"
 
 [[resolutions.nodes]]
 coordinate = "scoop:scoop.core:0.1.0"
@@ -6200,7 +6200,7 @@ kind = "sysroot"
 name = "scoop.test"
 
 [[resolutions.nodes]]
-coordinate = "scoop:scoop.video.tracks:0.1.0"
+coordinate = "scoop:scoop.video.tracks:0.1.1"
 kind = "library"
 dependencies = [
     "scoop:scoop.core:0.1.0",
