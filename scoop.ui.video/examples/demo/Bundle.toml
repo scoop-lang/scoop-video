@@ -15,6 +15,44 @@ to = "licenses/ffmpeg"
 kind = "resource"
 when = { os = "windows" }
 
+# dlopen dependencies are not visible in the executable's Mach-O imports.
+# scripts/bundle-macos.sh stages real files under their ABI names.
+[[bundle.files]]
+from = "../../../build/macos/libavformat.63.dylib"
+to = "libavformat.63.dylib"
+kind = "library"
+when = { os = "darwin" }
+
+[[bundle.files]]
+from = "../../../build/macos/libavcodec.63.dylib"
+to = "libavcodec.63.dylib"
+kind = "library"
+when = { os = "darwin" }
+
+[[bundle.files]]
+from = "../../../build/macos/libavutil.61.dylib"
+to = "libavutil.61.dylib"
+kind = "library"
+when = { os = "darwin" }
+
+[[bundle.files]]
+from = "../../../build/macos/libswresample.7.dylib"
+to = "libswresample.7.dylib"
+kind = "library"
+when = { os = "darwin" }
+
+[[bundle.files]]
+from = "../../../build/macos/libswscale.10.dylib"
+to = "libswscale.10.dylib"
+kind = "library"
+when = { os = "darwin" }
+
+[[bundle.files]]
+from = "../../../build/macos/ffmpeg-notices"
+to = "licenses/ffmpeg"
+kind = "resource"
+when = { os = "darwin" }
+
 [bundle.macos]
 formats = ["app"]
 

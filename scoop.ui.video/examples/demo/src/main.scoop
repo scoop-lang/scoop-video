@@ -31,7 +31,6 @@ fun main() {
                     .createWindow(
                         windowAttributes {
                             title = "Scoop Video"
-                            theme = Some(Theme.Dark)
                             configureTitlebar()
                             size = LogicalSize(960.0, 540.0)
                             constraints = WindowSizeConstraints(
