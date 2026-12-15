@@ -10,7 +10,7 @@
 
 ## 运行与依赖
 
-以下命令从仓库根目录运行，CI 使用 Scoop `0.1.0-alpha.3`。Windows 请用[一键构建脚本](#windows)，Linux 请先[安装系统开发包](#linux)。macOS 的应用包已包含 FFmpeg。从源码运行时，使用 FFmpeg 解码、读取内嵌字幕、运行完整测试和打包都需要[安装 FFmpeg 9](#macos)。
+以下命令从仓库根目录运行，建议安装[官网最新版 Scoop](https://scoop-lang.org/)。Windows 请用[一键构建脚本](#windows)，Linux 请先[安装系统开发包](#linux)。macOS 的应用包已包含 FFmpeg。从源码运行时，使用 FFmpeg 解码、读取内嵌字幕、运行完整测试和打包都需要[安装 FFmpeg 9](#macos)。
 
 ~~~sh
 scoop run --example demo --release
@@ -297,7 +297,7 @@ scoop test --example software --release --ignored \
 
 ## CI 与 registry 发布
 
-[CI](.github/workflows/ci.yml) 在 PR 和推送到 `main` 时运行。Linux x86-64、macOS ARM64 和 Windows x64 使用 Scoop `0.1.0-alpha.3`，检查格式，按 `Cone.lock` 检查组件、构建 release demo 并运行测试。
+[CI](.github/workflows/ci.yml) 在 PR 和推送到 `main` 时运行。CI 和 Release 每次运行都从[官网发行索引](https://release.scoop-lang.org/latest.toml)读取一次最新版本，测试、打包和发布共用这一版 Scoop。Linux x86-64、macOS ARM64 和 Windows x64 作业检查格式，按 `Cone.lock` 检查组件、构建 release demo 并运行测试。
 
 - Linux 用 headless Weston 和 Mesa 运行组件及软件解码示例的常规测试，包括窗口播放和进度条交互。
 - macOS 和 Windows 运行字幕库和不依赖 Metal 或 D3D12 设备的解码测试。Windows 还使用与仓库头文件匹配的 FFmpeg 9.0.2 运行软件解码测试。

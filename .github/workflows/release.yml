@@ -59,6 +59,8 @@ jobs:
           sparse-checkout: .github/actions/setup-registry
           persist-credentials: false
       - uses: ./.github/actions/setup-registry
+        with:
+          version: ${{ needs.build.outputs.scoop-version }}
       - uses: actions/download-artifact@v8
         with:
           name: registry-candidate

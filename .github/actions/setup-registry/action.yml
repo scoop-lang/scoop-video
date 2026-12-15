@@ -1,12 +1,16 @@
 name: Set up the Scoop registry tools
 description: Install the same Scoop PM and registry writer for packaging and publishing
+inputs:
+  version:
+    description: Scoop release selected by CI
+    required: true
 runs:
   using: composite
   steps:
     - uses: actions/checkout@v7
       with:
         repository: scoop-lang/scoop-base-cones
-        ref: 17b3829c0f24c72eae6c303eedcbe979aa069c7ddc9026b1d6960d8f0b58d1ff
+        ref: f3b413a2d19f2f77e5fd56093629b1292c26ce2a996b12b2500c33d00a4faa92
         path: tools
         sparse-checkout: |
           .github/actions/install-scoop
@@ -15,13 +19,13 @@ runs:
     - uses: actions/checkout@v7
       with:
         repository: scoop-lang/scoop
-        ref: b97e8470dc1cbacc3dcacfc5d404946f847f180d
+        ref: v${{ inputs.version }}
         path: compiler
         sparse-checkout: tooling/registry
         persist-credentials: false
     - uses: ./tools/.github/actions/install-scoop
       with:
-        version: '0.1.0-alpha.3'
+        version: ${{ inputs.version }}
     - uses: actions/setup-python@v7
       with:
         python-version: '3.13'
