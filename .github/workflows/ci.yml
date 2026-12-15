@@ -14,12 +14,19 @@ on:
         description: Only build the candidate for a dry run or a commit with successful main CI
         type: boolean
         default: false
+    outputs:
+      scoop-version:
+        value: ${{ jobs.scoop.outputs.version }}
 
 permissions:
   contents: read
 
 jobs:
+  scoop:
+    uses: scoop-lang/scoop-base-cones/.github/workflows/latest-scoop.yml@f3b413a2d19f2f77e5fd56093629b1292c26ce2a996b12b2500c33d00a4faa92
+
   sources:
+    needs: scoop
     if: ${{ !inputs.skip-tests }}
     name: ${{ matrix.target }}
     strategy:
@@ -46,9 +53,9 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: scoop-lang/scoop-base-cones/.github/actions/install-scoop@17b3829c0f24c72eae6c303eedcbe979aa069c7ddc9026b1d6960d8f0b58d1ff
+      - uses: scoop-lang/scoop-base-cones/.github/actions/install-scoop@f3b413a2d19f2f77e5fd56093629b1292c26ce2a996b12b2500c33d00a4faa92
         with:
-          version: '0.1.0-alpha.3'
+          version: ${{ needs.scoop.outputs.version }}
       - if: runner.os == 'Windows'
         uses: ilammy/msvc-dev-cmd@v1
         with:
@@ -64,20 +71,22 @@ jobs:
             libavformat-dev libavcodec-dev libavutil-dev libswscale-dev libswresample-dev \
             libgtk-4-dev libadwaita-1-dev libdbusmenu-glib-dev libegl-dev libgles-dev libgl1-mesa-dri \
             libfontconfig-dev libfreetype-dev libx11-dev libxkbcommon-dev weston
-      - name: Fetch locked sources and native archives
+      - name: Resolve dependencies and fetch native archives
         run: |
-          fetch_locked() {
+          prepare_dependencies() {
             for delay in 0 5 15; do
               sleep "$delay"
-              if "$DRIVER" pm fetch --locked "$@"; then return 0; fi
+              if "$DRIVER" pm resolve "$@" && "$DRIVER" pm fetch --locked "$@"; then
+                return 0
+              fi
             done
             return 1
           }
-          fetch_locked --workspace --purpose test
-          fetch_locked --example demo
-          fetch_locked --example demo --purpose test
+          prepare_dependencies --workspace --purpose test
+          prepare_dependencies --example demo
+          prepare_dependencies --example demo --purpose test
           if [[ "$RUNNER_OS" != macOS ]]; then
-            fetch_locked --example software --purpose test
+            prepare_dependencies --example software --purpose test
           fi
       - name: Check sources
         run: |
@@ -160,12 +169,15 @@ jobs:
           fi
 
   candidate:
+    needs: scoop
     runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-registry
+        with:
+          version: ${{ needs.scoop.outputs.version }}
       - name: Package the Cone and check its release tag
         env:
           TAG: ${{ inputs.tag }}
