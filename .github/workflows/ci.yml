@@ -71,20 +71,20 @@ jobs:
             libavformat-dev libavcodec-dev libavutil-dev libswscale-dev libswresample-dev \
             libgtk-4-dev libadwaita-1-dev libdbusmenu-glib-dev libegl-dev libgles-dev libgl1-mesa-dri \
             libfontconfig-dev libfreetype-dev libx11-dev libxkbcommon-dev weston
-      - name: Fetch locked sources and native archives
+      - name: Resolve dependencies for the installed Scoop toolchain
         run: |
-          fetch_locked() {
+          resolve_dependencies() {
             for delay in 0 5 15; do
               sleep "$delay"
-              if "$DRIVER" pm fetch --locked "$@"; then return 0; fi
+              if "$DRIVER" pm resolve "$@"; then return 0; fi
             done
             return 1
           }
-          fetch_locked --workspace --purpose test
-          fetch_locked --example demo
-          fetch_locked --example demo --purpose test
+          resolve_dependencies --workspace --purpose test
+          resolve_dependencies --example demo
+          resolve_dependencies --example demo --purpose test
           if [[ "$RUNNER_OS" != macOS ]]; then
-            fetch_locked --example software --purpose test
+            resolve_dependencies --example software --purpose test
           fi
       - name: Check sources
         run: |
