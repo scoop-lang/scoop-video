@@ -314,4 +314,4 @@ git tag scoop/scoop.ui.video/v0.1.1
 git push origin refs/tags/scoop/scoop.ui.video/v0.1.1
 ~~~
 
-只有推送版本标签才会发布。Release 复用同一提交在 `main` 上通过的 push CI，未查到时重新运行三平台测试。标签与实际包坐标一致且验证通过后，发布作业上传本次的候选包、更新包索引并刷新 registry 首页。同版本的相同内容可安全重试，内容冲突时停止发布。
+只有推送版本标签才会发布。Release 复用同一提交在 `main` 上通过的 push CI，未查到时重新运行三平台测试。标签与实际包坐标一致且验证通过后，发布作业上传本次的候选包、更新单包索引并同步 Registry 的 `packages.json` 包目录。发布工具保留手动部署的 `index.html`。同版本的相同内容可安全重试，内容冲突时停止发布。

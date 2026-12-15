@@ -46,7 +46,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: scoop-lang/scoop-base-cones/.github/actions/install-scoop@b70b8ed640a0ad56187de071c5d17446a9e5c2192b260565e8c1fa0a2daf294f
+      - uses: scoop-lang/scoop-base-cones/.github/actions/install-scoop@17b3829c0f24c72eae6c303eedcbe979aa069c7ddc9026b1d6960d8f0b58d1ff
         with:
           version: '0.1.0-alpha.3'
       - if: runner.os == 'Windows'

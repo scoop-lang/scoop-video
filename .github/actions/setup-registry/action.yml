@@ -6,7 +6,7 @@ runs:
     - uses: actions/checkout@v7
       with:
         repository: scoop-lang/scoop-base-cones
-        ref: b70b8ed640a0ad56187de071c5d17446a9e5c2192b260565e8c1fa0a2daf294f
+        ref: 17b3829c0f24c72eae6c303eedcbe979aa069c7ddc9026b1d6960d8f0b58d1ff
         path: tools
         sparse-checkout: |
           .github/actions/install-scoop
@@ -15,7 +15,7 @@ runs:
     - uses: actions/checkout@v7
       with:
         repository: scoop-lang/scoop
-        ref: v0.1.0-alpha.3
+        ref: b97e8470dc1cbacc3dcacfc5d404946f847f180d
         path: compiler
         sparse-checkout: tooling/registry
         persist-credentials: false
