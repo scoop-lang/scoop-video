@@ -297,7 +297,7 @@ scoop test --example software --release --ignored \
 
 ## CI 与 registry 发布
 
-CI 和 Release 每次运行都从[官网发行索引](https://release.scoop-lang.org/latest.toml)读取一次最新版本，测试、打包和发布共用这一版 Scoop。CI 先用 `pm resolve` 根据当前工具链调整工作目录里的 `Cone.lock`，优先沿用兼容的依赖版本，再以 `--frozen` 构建和测试。
+CI 和 Release 每次运行都从[官网发行索引](https://release.scoop-lang.org/latest.toml)读取一次最新版本，测试、打包和发布共用这一版 Scoop。CI 先用 `pm resolve` 根据当前工具链调整工作目录里的 `Cone.lock`，优先沿用兼容的依赖版本。随后用 `pm fetch --locked` 下载对应平台的原生库，再以 `--frozen` 构建和测试。
 
 [CI](.github/workflows/ci.yml) 在 PR 和推送到 `main` 时运行。Linux x86-64、macOS ARM64 和 Windows x64 作业检查格式和组件、构建 release demo 并运行测试。
 

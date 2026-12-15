@@ -71,20 +71,22 @@ jobs:
             libavformat-dev libavcodec-dev libavutil-dev libswscale-dev libswresample-dev \
             libgtk-4-dev libadwaita-1-dev libdbusmenu-glib-dev libegl-dev libgles-dev libgl1-mesa-dri \
             libfontconfig-dev libfreetype-dev libx11-dev libxkbcommon-dev weston
-      - name: Resolve dependencies for the installed Scoop toolchain
+      - name: Resolve dependencies and fetch native archives
         run: |
-          resolve_dependencies() {
+          prepare_dependencies() {
             for delay in 0 5 15; do
               sleep "$delay"
-              if "$DRIVER" pm resolve "$@"; then return 0; fi
+              if "$DRIVER" pm resolve "$@" && "$DRIVER" pm fetch --locked "$@"; then
+                return 0
+              fi
             done
             return 1
           }
-          resolve_dependencies --workspace --purpose test
-          resolve_dependencies --example demo
-          resolve_dependencies --example demo --purpose test
+          prepare_dependencies --workspace --purpose test
+          prepare_dependencies --example demo
+          prepare_dependencies --example demo --purpose test
           if [[ "$RUNNER_OS" != macOS ]]; then
-            resolve_dependencies --example software --purpose test
+            prepare_dependencies --example software --purpose test
           fi
       - name: Check sources
         run: |
