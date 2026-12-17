@@ -5,6 +5,14 @@ group = { workspace = true }
 name = "scoop.video.srt"
 version = { workspace = true }
 kind = "library"
+description = "解析 SubRip 字幕的时间码和文本"
+long-description = "使用 parseSrt 解析 SubRip 时间码和原始文本，再用 srtPlainText 处理字幕标签和转义。"
+categories = ["multimedia"]
+keywords = ["视频", "字幕", "SRT", "SubRip"]
+authors = { workspace = true }
+repository = { workspace = true }
+homepage = { workspace = true }
+documentation = { workspace = true }
 
 [dependencies]
 "scoop:scoop.core" = "0.1.0"
