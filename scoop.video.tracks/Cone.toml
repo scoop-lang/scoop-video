@@ -5,6 +5,14 @@ group = { workspace = true }
 name = "scoop.video.tracks"
 version = { workspace = true }
 kind = "library"
+description = "使用 FFmpeg 读取媒体文件中的字幕轨道"
+long-description = "通过 SubtitleTrackReader 读取媒体文件的字幕轨道和脚本头，按时间定位并分批提取字幕。"
+categories = ["multimedia"]
+keywords = ["视频", "字幕", "音轨", "FFmpeg"]
+authors = { workspace = true }
+repository = { workspace = true }
+homepage = { workspace = true }
+documentation = { workspace = true }
 
 [dependencies]
 "scoop:scoop.core" = "0.1.0"

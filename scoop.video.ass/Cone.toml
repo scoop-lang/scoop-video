@@ -5,6 +5,14 @@ group = { workspace = true }
 name = "scoop.video.ass"
 version = { workspace = true }
 kind = "library"
+description = "读取 ASS 字幕的时间轴、样式和对话"
+long-description = "解析 ASS 和 SSA 脚本，读取字幕时间、样式与对话，也可以使用脚本头解析单条字幕数据包。"
+categories = ["multimedia"]
+keywords = ["视频", "字幕", "ASS", "排版"]
+authors = { workspace = true }
+repository = { workspace = true }
+homepage = { workspace = true }
+documentation = { workspace = true }
 
 [dependencies]
 "scoop:scoop.core" = "0.1.0"

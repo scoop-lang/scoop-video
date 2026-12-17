@@ -5,6 +5,14 @@ group = { workspace = true }
 name = "scoop.ui.video"
 version = { workspace = true }
 kind = "library"
+description = "桌面视频播放组件，支持音视频同步与播放控制"
+long-description = "为 macOS、Linux 和 Windows 的 Scoop UI 应用提供视频播放、音画同步和浮层接口。支持系统硬件解码与 FFmpeg 软件解码。"
+categories = ["ui", "multimedia"]
+keywords = ["视频", "播放器", "解码", "音频", "同步", "FFmpeg", "video"]
+authors = { workspace = true }
+repository = { workspace = true }
+homepage = { workspace = true }
+documentation = { workspace = true }
 supported-targets = [
     "aarch64-apple-darwin",
     "x86_64-apple-darwin",

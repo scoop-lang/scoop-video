@@ -5,10 +5,14 @@ members = ["scoop.ui.video", "scoop.video.srt", "scoop.video.ass", "scoop.video.
 
 [workspace.cone]
 group = "scoop"
-version = "0.1.1"
+version = "0.1.2"
+authors = [{ name = "Chen Xu", email = "windoze@0d0a.com" }]
+repository = "https://github.com/scoop-lang/scoop-video"
+homepage = "https://scoop-lang.org/"
+documentation = "https://github.com/scoop-lang/scoop-video/blob/main/README.md"
 
 [workspace.dependencies]
-"scoop:scoop.ui.video" = { path = "scoop.ui.video", version = "0.1.1" }
-"scoop:scoop.video.srt" = { path = "scoop.video.srt", version = "0.1.1" }
-"scoop:scoop.video.ass" = { path = "scoop.video.ass", version = "0.1.1" }
-"scoop:scoop.video.tracks" = { path = "scoop.video.tracks", version = "0.1.1" }
+"scoop:scoop.ui.video" = { path = "scoop.ui.video", version = "0.1.2" }
+"scoop:scoop.video.srt" = { path = "scoop.video.srt", version = "0.1.2" }
+"scoop:scoop.video.ass" = { path = "scoop.video.ass", version = "0.1.2" }
+"scoop:scoop.video.tracks" = { path = "scoop.video.tracks", version = "0.1.2" }
