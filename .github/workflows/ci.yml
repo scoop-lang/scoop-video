@@ -74,24 +74,36 @@ jobs:
             libavformat-dev libavcodec-dev libavutil-dev libswscale-dev libswresample-dev \
             libgtk-4-dev libadwaita-1-dev libdbusmenu-glib-dev libegl-dev libgles-dev libgl1-mesa-dri \
             libfontconfig-dev libfreetype-dev libx11-dev libxkbcommon-dev weston libvulkan-dev mesa-vulkan-drivers
-      - name: Install the desktop bundler
-        run: '"$DRIVER" install scoop:scoop-bundle:0.1.1'
-      - name: Resolve dependencies and fetch native archives
+      - name: Install the bundler and fetch project dependencies
         run: |
-          prepare_dependencies() {
+          retry() {
+            local delay
             for delay in 0 5 15; do
               sleep "$delay"
-              if "$DRIVER" pm resolve "$@" && "$DRIVER" pm fetch --locked "$@"; then
-                return 0
-              fi
+              if "$@"; then return 0; fi
             done
             return 1
           }
+          prepare_dependencies() {
+            retry "$DRIVER" pm resolve "$@"
+            retry "$DRIVER" pm fetch --locked "$@"
+          }
+          retry "$DRIVER" install scoop:scoop-bundle:0.1.1
           prepare_dependencies --workspace --purpose test
           prepare_dependencies --example demo
           prepare_dependencies --example demo --purpose test
           if [[ "$RUNNER_OS" != macOS ]]; then
             prepare_dependencies --example software --purpose test
+          fi
+          subtitles=(-p scoop:scoop.video.srt -p scoop:scoop.video.ass)
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            retry scoopup target add aarch64-apple-ios aarch64-apple-ios-sim --skip-docs
+            for target in aarch64-apple-ios aarch64-apple-ios-sim; do
+              prepare_dependencies --target "$target" --purpose test -p scoop:scoop.ui.video "${subtitles[@]}"
+            done
+          elif [[ "$RUNNER_OS" == Linux && "$RUNNER_ARCH" == X64 ]]; then
+            retry scoopup target add wasm32-unknown-wasmgc --skip-docs
+            prepare_dependencies --target wasm32-unknown-wasmgc --purpose test "${subtitles[@]}"
           fi
       - name: Check sources
         run: |
@@ -105,15 +117,13 @@ jobs:
       - if: matrix.target == 'x86_64-unknown-linux-gnu'
         name: Run both subtitle parsers without a native toolchain on Wasm GC
         run: |
-          scoopup target add wasm32-unknown-wasmgc --skip-docs
-          scoop test --target wasm32-unknown-wasmgc --release \
+          scoop test --target wasm32-unknown-wasmgc --release --frozen \
             -p scoop:scoop.video.srt -p scoop:scoop.video.ass
       - if: runner.os == 'macOS'
         name: Compile and link the video and subtitle suites for iPhone and Simulator
         run: |
-          scoopup target add aarch64-apple-ios aarch64-apple-ios-sim --skip-docs
           for target in aarch64-apple-ios aarch64-apple-ios-sim; do
-            scoop test --target "$target" --ios-deployment-target 17.4 --release --no-run \
+            scoop test --target "$target" --ios-deployment-target 17.4 --release --no-run --frozen \
               -p scoop:scoop.ui.video -p scoop:scoop.video.srt -p scoop:scoop.video.ass
           done
       - if: runner.os == 'Windows'
