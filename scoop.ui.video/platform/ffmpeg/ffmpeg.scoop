@@ -30,7 +30,7 @@ private fun available(): Boolean
 internal interface HardwarePresenter {
     /**
      * The device FFmpeg opens its hardware decoder on, valid while the presenter is open:
-     * a VA-API render node path on Linux, a D3D12 presenter on Windows.
+     * a VA-API render node on Linux, a D3D12 presenter on Windows.
      */
     val hardware: Ptr<Unit>
 

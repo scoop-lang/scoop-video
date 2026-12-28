@@ -1,0 +1,114 @@
+package scoop.ui.video
+
+import scoop.compiler.includeBytes
+import scoop.graphics.*
+import scoop.graphics.native.*
+import scoop.graphics.native.linux.VulkanContext
+import scoop.platform.env.environmentVariable
+import scoop.platform.fs.*
+import scoop.platform.fs.Path
+import scoop.test.*
+
+@Test
+private class VulkanVideoTest {
+    @Test
+    fun offscreenDeviceWithoutDmaBufCanStillPresentVideo() {
+        if (environmentVariable("SCOOP_VIDEO_TEST_VULKAN")?.decodeUtf8() != Some("1")) return
+        val directory = createTempDirectory()
+        try {
+            val path = directory.resolve(Path.fromString("video.mp4"))
+            path.writeAllBytes(includeBytes("../tests/data/video-audio.mp4"))
+            val pixels = render { canvas, device ->
+                when (LinuxPresenter.open(Some(device))) {
+                    case Some(val presenter) -> {
+                        presenter.close()
+                        assertTrue(false, Some("Offscreen devices have no DMA-BUF extensions"))
+                    }
+
+                    case None -> {}
+                }
+                FfmpegVideoReader(path, None)
+                    .use { reader ->
+                        when (reader.read()) {
+                            case Frame(val frame) ->
+                                frame
+                                    .use { picture ->
+                                        picture.draw(canvas, Rect(0.0, 0.0, 160.0, 90.0))
+                                    }
+                            else -> assertTrue(false, Some("Expected a decoded frame"))
+                        }
+                    }
+            }
+            assertTrue((pixels[0L].toInt() and 255) in 100..155)
+            assertTrue((pixels[2L].toInt() and 255) > 240)
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun vulkanSamplesR8AndRg8WithTheVideoShader() {
+        if (environmentVariable("SCOOP_VIDEO_TEST_VULKAN")?.decodeUtf8() != Some("1")) return
+        val pixels = render { canvas, device ->
+            val y = device.createBuffer(16, 8, NativeGpuFormat.Vulkan(9u), GpuPixelLayout.R8)
+            y
+                .use { luma ->
+                    val uv = device
+                        .createBuffer(8, 4, NativeGpuFormat.Vulkan(16u), GpuPixelLayout.Rg8)
+                    uv.use { chroma -> drawPlanes(canvas, luma, chroma) }
+                }
+        }
+        assertTrue((pixels[0L].toInt() and 255) > 240)
+        assertTrue((pixels[1L].toInt() and 255) < 20)
+        assertTrue((pixels[2L].toInt() and 255) < 20)
+    }
+
+    private fun render(draw: (Canvas, GpuDevice) -> Unit): Array<Byte> {
+        return VulkanContext
+            .create()
+            .use { context ->
+                context
+                    .offscreen(160, 90)
+                    .use { target ->
+                        target
+                            .draw { canvas ->
+                                canvas
+                                    .gpuDevice()!!
+                                    .use { device ->
+                                        assertEquals(GpuBackend.Vulkan, device.backend)
+                                        draw(canvas, device)
+                                    }
+                            }
+                        target.submit()
+                        target.readPixels()
+                    }
+            }
+    }
+
+    private fun drawPlanes(canvas: Canvas, y: GpuBuffer, uv: GpuBuffer) {
+        // Limited-range BT.709 red.
+        y.draw { c -> c.clear(Color(63.0 / 255.0, 0.0, 0.0)) }
+        uv.draw { c -> c.clear(Color(102.0 / 255.0, 240.0 / 255.0, 0.0)) }
+        val shader = ShaderProgram
+            .compile(nv12Program)
+            .use { program ->
+                y
+                    .snapshot()
+                    .use { luma ->
+                        uv
+                            .snapshot()
+                            .use { chroma -> nv12Shader(program, luma, chroma, 0.0f, 0.0f) }
+                    }
+            }
+        shader
+            .use { current ->
+                drawNv12(
+                    canvas,
+                    Rect(0.0, 0.0, 16.0, 8.0),
+                    Size(16.0, 8.0),
+                    current,
+                    Paint(Color.White)
+                )
+            }
+    }
+}

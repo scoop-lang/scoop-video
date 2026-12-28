@@ -110,8 +110,9 @@ private class AudioDecoderTest {
                     val result = decoded(reader, 0L)
                     assertEquals(480L, result.frames)
                     assertEquals(0.0, result.difference)
-                    // Exclude the resampler's startup filter transient.
-                    for (i in 80L..<result.head.size) {
+                    // Allow 64 stereo frames for the resampler's startup transient.
+                    // AVFoundation on iOS takes longer to settle than on macOS.
+                    for (i in 128L..<result.head.size) {
                         val sample = result.head[i]
                         assertTrue(
                             sample > 0.24f && sample < 0.26f,
@@ -209,7 +210,7 @@ private fun decoded(reader: AudioDecoder, start: Long): DecodedAudio {
             leftEnergy += left * left
             rightEnergy += right * right
             difference += (left - right) * (left - right)
-            if (head.size < 256L) {
+            if (head.size < 512L) {
                 head.add(samples[i * 2L])
                 head.add(samples[i * 2L + 1L])
             }

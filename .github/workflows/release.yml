@@ -2,11 +2,11 @@ name: Release
 
 on:
   push:
-    tags: ['scoop/scoop.ui.video/v*']
+    tags: ['scoop/scoop.ui.video/v*', 'scoop/scoop.video.srt/v*', 'scoop/scoop.video.ass/v*']
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Build a candidate from the selected ref for scoop/scoop.ui.video/vVERSION'
+        description: 'Build a candidate for scoop/<scoop.ui.video|scoop.video.srt|scoop.video.ass>/vVERSION'
         required: true
         type: string
 

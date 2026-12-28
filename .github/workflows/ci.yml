@@ -25,8 +25,49 @@ jobs:
   scoop:
     uses: scoop-lang/scoop-base-cones/.github/workflows/latest-scoop.yml@9ddb93a89a7f2fc5e68e9ccea2ea31814faa126558678575b55948f92e71fcdb
 
-  sources:
+  # The Windows runner repeatedly times out reading large native archives
+  # from the registry. Let PM verify them on Linux, then share only PM's
+  # compressed inputs within this run. All builds still run on Windows.
+  windows-inputs:
     needs: scoop
+    if: ${{ !inputs.skip-tests }}
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: project
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          repository: scoop-lang/scoop-bundle
+          ref: 83d83afb312108bd09810f7e39e2718ee52b88d3 # scoop/scoop-bundle/v0.1.1
+          path: bundler
+          persist-credentials: false
+      - uses: scoop-lang/scoop-base-cones/.github/actions/install-scoop@9ddb93a89a7f2fc5e68e9ccea2ea31814faa126558678575b55948f92e71fcdb
+        with:
+          version: ${{ needs.scoop.outputs.version }}
+      - name: Fetch the bundler and player dependencies for Windows
+        env:
+          SCOOP_PACKAGE_CACHE_DIR: ${{ runner.temp }}/windows-packages
+        run: |
+          target=x86_64-pc-windows-msvc-ucrt
+          # Keep the Linux host SDK for the bundler's build dependencies.
+          scoopup target add "$target" --skip-docs
+          # Match 'sco install', which resolves the published manifest without a lock.
+          scoop pm resolve bundler --target "$target" --lockfile "$RUNNER_TEMP/bundler.lock"
+          scoop pm fetch bundler --target "$target" --lockfile "$RUNNER_TEMP/bundler.lock" --locked
+          (cd project && scoop pm fetch --example demo --purpose test --target "$target" --locked)
+          cd "$SCOOP_PACKAGE_CACHE_DIR"
+          tar -cf "$RUNNER_TEMP/windows-packages.tar" registry-*/*/{cache,index,config.json}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows-packages
+          path: ${{ runner.temp }}/windows-packages.tar
+          compression-level: 0
+          retention-days: 1
+
+  sources:
+    needs: [scoop, windows-inputs]
     if: ${{ !inputs.skip-tests }}
     name: ${{ matrix.target }}
     strategy:
@@ -35,6 +76,9 @@ jobs:
         include:
           - runner: ubuntu-26.04
             target: x86_64-unknown-linux-gnu
+            driver: scoop
+          - runner: ubuntu-26.04-arm
+            target: aarch64-unknown-linux-gnu
             driver: scoop
           - runner: xcode-27
             target: aarch64-apple-darwin
@@ -60,6 +104,20 @@ jobs:
         uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: amd64
+      - if: runner.os == 'Windows'
+        uses: actions/download-artifact@v8
+        with:
+          name: windows-packages
+          path: ${{ runner.temp }}
+      - if: runner.os == 'Windows'
+        name: Restore verified registry archives
+        shell: pwsh
+        run: |
+          $cache = Join-Path $env:RUNNER_TEMP 'windows-packages'
+          New-Item -ItemType Directory -Path $cache | Out-Null
+          tar.exe -xf "$env:RUNNER_TEMP/windows-packages.tar" -C $cache
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          "SCOOP_PACKAGE_CACHE_DIR=$cache" >> $env:GITHUB_ENV
       - if: runner.os == 'macOS'
         name: Install FFmpeg for CPU decoding and subtitle tests
         run: brew install ffmpeg
@@ -67,32 +125,62 @@ jobs:
         name: Install FFmpeg, GTK and headless Wayland
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential pkg-config patchelf \
+          sudo apt-get install -y build-essential pkg-config patchelf imagemagick \
             libavformat-dev libavcodec-dev libavutil-dev libswscale-dev libswresample-dev \
             libgtk-4-dev libadwaita-1-dev libdbusmenu-glib-dev libegl-dev libgles-dev libgl1-mesa-dri \
-            libfontconfig-dev libfreetype-dev libx11-dev libxkbcommon-dev weston
-      - name: Resolve dependencies and fetch native archives
+            libfontconfig-dev libfreetype-dev libx11-dev libxkbcommon-dev weston libvulkan-dev mesa-vulkan-drivers
+      - name: Install the bundler and fetch project dependencies
         run: |
-          prepare_dependencies() {
+          retry() {
+            local delay
             for delay in 0 5 15; do
               sleep "$delay"
-              if "$DRIVER" pm resolve "$@" && "$DRIVER" pm fetch --locked "$@"; then
-                return 0
-              fi
+              if "$@"; then return 0; fi
             done
             return 1
           }
+          prepare_dependencies() {
+            retry "$DRIVER" pm resolve "$@"
+            retry "$DRIVER" pm fetch --locked "$@"
+          }
+          retry "$DRIVER" install scoop:scoop-bundle:0.1.1
           prepare_dependencies --workspace --purpose test
           prepare_dependencies --example demo
           prepare_dependencies --example demo --purpose test
           if [[ "$RUNNER_OS" != macOS ]]; then
             prepare_dependencies --example software --purpose test
           fi
+          subtitles=(-p scoop:scoop.video.srt -p scoop:scoop.video.ass)
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            retry scoopup target add aarch64-apple-ios aarch64-apple-ios-sim --skip-docs
+            for target in aarch64-apple-ios aarch64-apple-ios-sim; do
+              prepare_dependencies --target "$target" --purpose test -p scoop:scoop.ui.video "${subtitles[@]}"
+            done
+          elif [[ "$RUNNER_OS" == Linux && "$RUNNER_ARCH" == X64 ]]; then
+            retry scoopup target add wasm32-unknown-wasmgc --skip-docs
+            prepare_dependencies --target wasm32-unknown-wasmgc --purpose test "${subtitles[@]}"
+          fi
       - name: Check sources
         run: |
           "$DRIVER" fmt --check --workspace
           "$DRIVER" fmt --check --examples
           "$DRIVER" check --workspace --tests --release --frozen
+      - if: matrix.target == 'x86_64-unknown-linux-gnu'
+        uses: actions/setup-node@v6
+        with:
+          node-version: '26'
+      - if: matrix.target == 'x86_64-unknown-linux-gnu'
+        name: Run both subtitle parsers without a native toolchain on Wasm GC
+        run: |
+          scoop test --target wasm32-unknown-wasmgc --release --frozen \
+            -p scoop:scoop.video.srt -p scoop:scoop.video.ass
+      - if: runner.os == 'macOS'
+        name: Compile and link the video and subtitle suites for iPhone and Simulator
+        run: |
+          for target in aarch64-apple-ios aarch64-apple-ios-sim; do
+            scoop test --target "$target" --ios-deployment-target 17.4 --release --no-run --frozen \
+              -p scoop:scoop.ui.video -p scoop:scoop.video.srt -p scoop:scoop.video.ass
+          done
       - if: runner.os == 'Windows'
         name: Build, test and package the Windows release demo
         shell: pwsh
@@ -127,6 +215,13 @@ jobs:
             '
           fi
       - if: runner.os == 'Linux'
+        name: Verify both NV12 planes on a Vulkan queue
+        run: |
+          cc -std=c11 -Wall -Wextra -Werror scoop.ui.video/tests-linux/vulkan.c \
+            scoop.ui.video/native/linux/{hardware,gles}.c -o "$RUNNER_TEMP/video-vulkan" \
+            -lavutil -lEGL -lGLESv2 -lvulkan -ldl -pthread
+          "$RUNNER_TEMP/video-vulkan"
+      - if: runner.os == 'Linux'
         name: Run the component and software decoder suites on Weston
         env:
           WAYLAND_DISPLAY: wayland-test
@@ -154,7 +249,7 @@ jobs:
             tail -100 "$log"
             exit 1
           fi
-          scoop test --workspace --release --frozen
+          SCOOP_VIDEO_TEST_VULKAN=1 scoop test --workspace --release --frozen
           scoop test --example software --release --frozen
       - if: runner.os != 'Linux'
         name: Run tests that do not require a Metal or D3D12 device
@@ -178,26 +273,42 @@ jobs:
       - uses: ./.github/actions/setup-registry
         with:
           version: ${{ needs.scoop.outputs.version }}
-      - name: Package the Cone and check its release tag
+      - name: Package the video component and pure Scoop subtitle parsers
+        id: package
         env:
           TAG: ${{ inputs.tag }}
         run: |
           scoop-pm package --workspace --offline --target-dir "$RUNNER_TEMP/packages"
-          scoop-pm registry init --root candidate
-          scoop-pm registry add --root candidate "$RUNNER_TEMP"/packages/package/scoop/scoop.ui.video/*.tar.zst
-          expected=$(jq -r '"\(.group)/\(.name)/v\(.versions[0].version)"' candidate/packages/scoop/scoop.ui.video.json)
-          echo "Packaged $expected"
-          if [[ -n "$TAG" && "$TAG" != "$expected" ]]; then
-            echo "::error::Expected release tag $expected"
+          # The registry writer accepts exactly one package per candidate.
+          selected=""
+          for name in scoop.ui.video scoop.video.srt scoop.video.ass; do
+            dir="candidates/$name"
+            scoop-pm registry init --root "$dir"
+            scoop-pm registry add --root "$dir" "$RUNNER_TEMP/packages/package/scoop/$name/"*.tar.zst
+            index="$dir/packages/scoop/$name.json"
+            expected=$(jq -r '"\(.group)/\(.name)/v\(.versions[0].version)"' "$index")
+            echo "Packaged $expected"
+            if [[ "$name" != scoop.ui.video ]]; then
+              jq -e '.versions[0] | (has("supported-targets") or has("native-archives")) | not' "$index"
+            fi
+            if [[ "$TAG" == "$expected" ]]; then selected="$dir"; fi
+          done
+          if [[ -z "$TAG" ]]; then
+            selected=candidates
+          elif [[ -z "$selected" ]]; then
+            echo "::error::Release tag does not match a packaged Cone"
             exit 1
           fi
+          echo "path=$selected" >> "$GITHUB_OUTPUT"
       - name: Test publication, retries and conflicts in a local S3 bucket
         run: |
           python -m pip install 'moto[s3]>=5.1,<6'
-          python tools/scripts/registry/test_publication.py compiler/tooling/registry candidate
+          for dir in candidates/*; do
+            python tools/scripts/registry/test_publication.py compiler/tooling/registry "$dir"
+          done
       - uses: actions/upload-artifact@v7
         with:
           name: registry-candidate
-          path: candidate/
+          path: ${{ steps.package.outputs.path }}/
           if-no-files-found: error
           compression-level: 0
