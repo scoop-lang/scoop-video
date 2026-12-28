@@ -1,0 +1,119 @@
+package scoop.ui.video
+
+import scoop.compiler.includeBytes
+import scoop.graphics.Rect
+import scoop.graphics.Size
+import scoop.graphics.native.*
+import scoop.graphics.native.metal.MetalContext
+import scoop.platform.fs.*
+import scoop.platform.time.MonotonicTimeSource
+import scoop.platform.time.elapsedNow
+import scoop.test.*
+import scoop.tests.graphics.TestMetalSurface
+import scoop.time.Duration
+
+@Test
+private class ApplePlaybackTest {
+    @Test
+    fun avFoundationFramesReachMetalBeforeAndAfterSeek() {
+        val directory = createTempDirectory()
+        try {
+            val path = directory.resolve(Path.fromString("video.mp4"))
+            path.writeAllBytes(includeBytes("../tests/data/video-audio.mp4"))
+            TestMetalSurface
+                .create(160, 90)
+                .use { objects ->
+                    @Unsafe {
+                        MetalContext
+                            .create(objects.device(), objects.queue())
+                            .use { context ->
+                                @Unsafe {
+                                    context
+                                        .target(objects.texture(), 160, 90, 1.0)
+                                        .use { target ->
+                                            target
+                                                .draw { it.gpuDevice()!! }
+                                                .use { device ->
+                                                    verifyPlayback(path, device, target)
+                                                }
+                                        }
+                                }
+                            }
+                    }
+                }
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
+    private fun verifyPlayback(path: Path, device: GpuDevice, target: RenderTarget) {
+        @Unsafe {
+            val mode = "kCFRunLoopDefaultMode"
+                .withCString { name ->
+                    @Unsafe {
+                        return@withCString createString(None, name, 0x08000100u)
+                    }
+                }
+            val notify = foreignCallback<(Ptr<Unit>) -> Int>({ 0 }, 0, ForeignCallbackMode.Reusable)
+            try {
+                SystemVideoDecoder(VideoDecoderContext(path, Some(device), notify))
+                    .use { decoder ->
+                        for (revision in 0L..1L) {
+                            val time = Duration.milliseconds(revision * 500L)
+                            val request = VideoDecodeRequest(time, false, revision, time)
+                            nextFrame(decoder, request, mode)
+                                .use { frame ->
+                                    assertEquals(Size(160.0, 90.0), frame.size)
+                                    assertEquals(time, frame.position)
+                                    target.draw { frame.draw(it, Rect(0.0, 0.0, 160.0, 90.0)) }
+                                    target.submit()
+                                    val pixels = target.readPixels()
+                                    val red = pixels[0L].toInt() and 255
+                                    val blue = pixels[2L].toInt() and 255
+                                    // The first pixel of the fixture changes from violet to red.
+                                    if (revision == 0L)
+                                        assertTrue(blue > 240 && red in 100..155)
+                                    else
+                                        assertTrue(blue < 20 && red > 225)
+                                }
+                        }
+                    }
+            } finally {
+                releaseForeignCallback(notify)
+                releaseString(mode)
+            }
+        }
+    }
+
+    private fun nextFrame(
+        decoder: VideoDecoder,
+        request: VideoDecodeRequest,
+        mode: Ptr<Unit>
+    ): VideoFrame {
+        val started = MonotonicTimeSource.markNow()
+        while (started.elapsedNow() < Duration.seconds(15L)) {
+            when (decoder.poll(request)) {
+                case Frame(val frame) -> return frame
+                case Failed(val message) -> throw IllegalStateException(Some(message))
+                case Ended -> throw IllegalStateException(Some("Unexpected end of video"))
+
+                case Pending -> {
+                    // AVPlayer dispatches seek completions to the main queue.
+                    @Unsafe {
+                        runLoop(mode, 0.01, true)
+                    }
+                }
+            }
+        }
+        throw IllegalStateException(Some("Timed out waiting for an AVFoundation frame"))
+    }
+}
+
+@Extern(name = "CFStringCreateWithCString")
+private fun createString(allocator: Ptr<Unit>?, name: Ptr<Int8>, encoding: UInt): Ptr<Unit>
+
+@Extern(name = "CFRunLoopRunInMode")
+private fun runLoop(mode: Ptr<Unit>, seconds: Double, returnAfterSourceHandled: Boolean): Int
+
+@Extern(name = "CFRelease")
+private fun releaseString(value: Ptr<Unit>)

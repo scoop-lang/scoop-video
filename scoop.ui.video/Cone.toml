@@ -5,8 +5,8 @@ group = { workspace = true }
 name = "scoop.ui.video"
 version = { workspace = true }
 kind = "library"
-description = "桌面视频播放组件，支持音视频同步与播放控制"
-long-description = "为 macOS、Linux 和 Windows 的 Scoop UI 应用提供视频播放、音画同步和浮层接口。支持系统硬件解码与 FFmpeg 软件解码。"
+description = "视频播放组件，支持音视频同步与播放控制"
+long-description = "为 macOS、iOS、Linux 和 Windows 的 Scoop UI 应用提供视频播放、音画同步和浮层接口。Apple 平台使用 AVFoundation 和 Metal，Linux 支持 EGL 和 Vulkan，桌面平台另有 FFmpeg 软件解码器。"
 categories = ["ui", "multimedia"]
 keywords = ["视频", "播放器", "解码", "音频", "同步", "FFmpeg", "video"]
 authors = { workspace = true }
@@ -15,6 +15,9 @@ homepage = { workspace = true }
 documentation = { workspace = true }
 supported-targets = [
     "aarch64-apple-darwin",
+    "aarch64-apple-ios",
+    "aarch64-apple-ios-sim",
+    "aarch64-unknown-linux-gnu",
     "x86_64-apple-darwin",
     "x86_64-pc-windows-msvc-ucrt",
     "x86_64-unknown-linux-gnu",
@@ -25,22 +28,23 @@ supported-targets = [
 [dependencies]
 "scoop:scoop.core" = "0.1.0"
 "scoop:scoop.std" = "0.1.0"
-"scoop:scoop.audio" = "0.1.1"
+"scoop:scoop.audio" = "0.1.8"
 "scoop:scoop.platform" = "0.1.0"
-"scoop:scoop.graphics" = "0.1.0"
-"scoop:scoop.surface" = "0.1.0"
+"scoop:scoop.graphics" = "0.1.12"
+"scoop:scoop.surface" = "0.1.7"
 "scoop:scoop.ui" = "0.1.0"
 "scoop:scoop.window" = "0.1.0"
 
 [test-dependencies]
 "scoop:scoop.test" = "0.1.0"
+"scoop.tests:graphics-native" = { version = "0.1.5", when = { os = "ios" } }
 
 [[sources]]
 path = "src"
 
 [[sources]]
 path = "platform/darwin"
-when = { os = "darwin" }
+when = { os = ["darwin", "ios"] }
 
 [[sources]]
 path = "platform/linux"
@@ -65,29 +69,31 @@ c_flags = ["-Wmost", "-Wextra", "-Werror"]
 cxx = true
 cxx_flags = ["-Wmost", "-Wextra", "-Werror"]
 # Linux uses distribution headers, Windows and macOS target the FFmpeg 9 ABI.
-include = [{ path = "third_party/ffmpeg/include", when = { os = ["windows", "darwin"] } }]
+include = [
+    { path = "third_party/ffmpeg/include", when = { os = ["windows", "darwin"] } },
+]
 
 [[native.sources]]
 path = "native/darwin/player.m"
-when = { os = "darwin" }
+when = { os = ["darwin", "ios"] }
 [[native.sources]]
 path = "native/darwin/planes.m"
-when = { os = "darwin" }
+when = { os = ["darwin", "ios"] }
 [[native.sources]]
 path = "native/darwin/audio.m"
-when = { os = "darwin" }
+when = { os = ["darwin", "ios"] }
 [[native.libraries]]
 name = "AVFoundation"
 kind = "framework"
-when = { os = "darwin" }
+when = { os = ["darwin", "ios"] }
 [[native.libraries]]
 name = "CoreMedia"
 kind = "framework"
-when = { os = "darwin" }
+when = { os = ["darwin", "ios"] }
 [[native.libraries]]
 name = "CoreVideo"
 kind = "framework"
-when = { os = "darwin" }
+when = { os = ["darwin", "ios"] }
 
 [[native.sources]]
 path = "native/ffmpeg/ffmpeg.c"
@@ -99,7 +105,16 @@ when = { os = ["windows", "darwin"] }
 path = "native/windows/d3d12.cpp"
 when = { os = "windows" }
 [[native.sources]]
+path = "native/linux/hardware.c"
+when = { os = "linux", env = "gnu" }
+[[native.sources]]
 path = "native/linux/gles.c"
+when = { os = "linux", env = "gnu" }
+[[native.sources]]
+path = "native/linux/vulkan.c"
+when = { os = "linux", env = "gnu" }
+[[native.libraries]]
+name = "dl"
 when = { os = "linux", env = "gnu" }
 [[native.libraries]]
 name = "avformat"
@@ -155,6 +170,33 @@ when = { os = "linux", env = "gnu" }
 [[native.libraries]]
 name = "pthread"
 when = { os = "linux", env = "gnu" }
+
+[[test.sources]]
+path = "tests"
+when = { os = ["darwin", "linux", "windows"] }
+[[test.sources]]
+path = "tests-linux"
+when = { os = "linux", env = "gnu" }
+
+# UIKit has no desktop Application.run loop or dynamically loaded FFmpeg.
+[[test.sources]]
+path = "tests-ios"
+when = { os = "ios" }
+[[test.sources]]
+path = "tests/async_decoding.scoop"
+when = { os = "ios" }
+[[test.sources]]
+path = "tests/audio.scoop"
+when = { os = "ios" }
+[[test.sources]]
+path = "tests/controller.scoop"
+when = { os = "ios" }
+[[test.sources]]
+path = "tests/overlays.scoop"
+when = { os = "ios" }
+[[test.sources]]
+path = "tests/synchronization.scoop"
+when = { os = "ios" }
 
 [[examples]]
 path = "examples/demo"

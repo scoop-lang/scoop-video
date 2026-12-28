@@ -64,6 +64,9 @@ typedef struct {
   // Hardware device for the presenting GPU, and a download target for
   // pictures the NV12 shader cannot present.
   AVBufferRef *hardware;
+#ifdef SCOOP_TARGET_OS_LINUX
+  const SVRenderNode *render;
+#endif
   AVFrame *download;
   char error[AV_ERROR_MAX_STRING_SIZE];
 } FfmpegDecoder;
@@ -106,7 +109,7 @@ bool sv_ffmpeg_available(void) {
 #endif
 }
 
-// hardware is the presenter's device: a VA-API render node path on Linux, an
+// hardware is the presenter's device: a VA-API render node on Linux, an
 // SVD3D12 on Windows, or NULL to decode on the CPU.
 void *sv_ffmpeg_open(const char *path, bool audio, void *hardware) {
   FfmpegDecoder *decoder = calloc(1, sizeof(*decoder));
@@ -189,9 +192,10 @@ void *sv_ffmpeg_open(const char *path, bool audio, void *hardware) {
   bool accelerated = false;
   if (hardware && !audio) {
 #ifdef SCOOP_TARGET_OS_LINUX
+    decoder->render = hardware;
     accelerated =
         av_hwdevice_ctx_create(&decoder->hardware, AV_HWDEVICE_TYPE_VAAPI,
-                               (const char *)hardware, NULL, 0) >= 0;
+                               decoder->render->path, NULL, 0) >= 0;
 #else
     decoder->hardware = sv_d3d12_device(hardware);
     accelerated = decoder->hardware != NULL;
@@ -417,7 +421,12 @@ FfmpegVideo sv_ffmpeg_video(FfmpegDecoder *decoder) {
   if (time != AV_NOPTS_VALUE && frame->format == SV_HARDWARE_FORMAT) {
     float chromaX;
     if (presentable(frame, &chromaX)) {
+#ifdef SCOOP_TARGET_OS_LINUX
+      SVHardwareFrame *hardware =
+          sv_hardware_frame(frame, chromaX, decoder->render);
+#else
       SVHardwareFrame *hardware = sv_hardware_frame(frame, chromaX);
+#endif
       if (hardware)
         return (FfmpegVideo){2,    frame->width, frame->height,
                              time, NULL,         hardware};

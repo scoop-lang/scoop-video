@@ -1,0 +1,167 @@
+package scoop.ui.video
+
+import scoop.graphics.*
+import scoop.graphics.native.*
+import scoop.time.Duration
+
+internal struct LinuxPlanes(
+    val y: NativeGpuTexture,
+    val uv: NativeGpuTexture,
+    val yFormat: NativeGpuFormat,
+    val uvFormat: NativeGpuFormat,
+    val width: Int,
+    val height: Int,
+    val uvWidth: Int,
+    val uvHeight: Int,
+    val owner: NativeGpuImageOwner,
+    val chromaX: Float
+)
+
+/** Presents VA-API pictures on the existing GLES or Vulkan canvas device. */
+internal class LinuxPresenter private constructor(
+    private val device: GpuDevice,
+    private val handle: Ptr<Unit>,
+    public override val hardware: Ptr<Unit>
+) : Closeable, HardwarePresenter {
+    private val program = ShaderProgram.compile(nv12Program)
+    private var closed = false
+
+    @Unsafe
+    fun bind(frame: Ptr<Unit>): Shader {
+        if (closed) throw IllegalStateException(Some("Video presenter is closed"))
+        val planes = device
+            .withNative { native ->
+                @Unsafe {
+                    return@withNative when (native) {
+                        case GLES(_, _) -> glesPlanes(handle, frame)
+                        case Vulkan(_, _, _, _, _) -> vulkanPlanes(handle, frame)
+                        else -> throw GraphicsException("VA-API frames require GLES or Vulkan")
+                    }
+                }
+            }
+        return device
+            .importImage(
+                planes.y, planes.width, planes.height, planes.yFormat,
+                GpuPixelLayout.R8, planes.owner, alpha = GpuImageAlpha.Opaque
+            )
+            .use { y ->
+                @Unsafe {
+                    return@use device
+                        .importImage(
+                            planes.uv, planes.uvWidth, planes.uvHeight, planes.uvFormat,
+                            GpuPixelLayout.Rg8, planes.owner, alpha = GpuImageAlpha.Opaque
+                        )
+                        .use { uv -> nv12Shader(program, y, uv, planes.chromaX, 0.0f) }
+                }
+            }
+    }
+
+    @Unsafe
+    public override fun frame(picture: Ptr<Unit>, size: Size, position: Duration): VideoFrame {
+        try {
+            return HardwareVideoFrame(picture, this, size, position)
+        } catch (error: Throwable) {
+            releaseHardware(picture)
+            throw error
+        }
+    }
+
+    public override fun close() {
+        if (closed) return
+        closed = true
+        try {
+            if (device.backend == GpuBackend.Vulkan) {
+                @Unsafe {
+                    closeVulkan(handle)
+                }
+                return
+            }
+            // Let Skia release finished textures so their names are collected now.
+            device.drain()
+            @Unsafe {
+                device
+                    .withNative { _ ->
+                        @Unsafe {
+                            closeGles(handle)
+                        }
+                    }
+            }
+        } finally {
+            program.close()
+        }
+    }
+
+    companion object {
+        /** None if the GPU has no matching render node or does not support DMA-BUF import. */
+        fun open(device: GpuDevice?): LinuxPresenter? {
+            val gpu = device ?: return None
+            @Unsafe {
+                val handle = gpu
+                    .withNative { native ->
+                        @Unsafe {
+                            return@withNative when (native) {
+                                case GLES(val display, _) -> openGles(display)
+                                case Vulkan(
+                                    val instance,
+                                    val physical,
+                                    val device,
+                                    val queue,
+                                    val family
+                                ) -> openVulkan(instance, physical, device, queue, family)
+                                else -> None
+                            }
+                        }
+                    } ?:
+                    return None
+                val render = if (gpu.backend == GpuBackend.Vulkan)
+                    vulkanRenderNode(handle)
+                else
+                    glesRenderNode(handle)
+                try {
+                    return Some(LinuxPresenter(gpu, handle, render))
+                } catch (error: Throwable) {
+                    if (gpu.backend == GpuBackend.Vulkan) closeVulkan(handle) else closeGles(handle)
+                    throw error
+                }
+            }
+        }
+    }
+}
+
+/** A VA-API picture; the first draw binds it on the UI thread, any thread may close it. */
+internal class HardwareVideoFrame(
+    private val handle: Ptr<Unit>,
+    private val presenter: LinuxPresenter,
+    public override val size: Size,
+    public override val position: Duration
+) : VideoFrame {
+    private val paint = Paint(Color.White, antiAlias = false)
+    private var shader: Shader? = None
+    private var closed = false
+
+    public override fun draw(canvas: Canvas, destination: Rect) {
+        if (closed) throw IllegalStateException(Some("Video frame is closed"))
+        val current = shader ?: bind()
+        shader = Some(current)
+        drawNv12(canvas, destination, size, current, paint)
+    }
+
+    private fun bind(): Shader {
+        @Unsafe {
+            return presenter.bind(handle)
+        }
+    }
+
+    public override fun close() {
+        if (closed) return
+        closed = true
+        shader?.close()
+        shader = None
+        @Unsafe {
+            releaseHardware(handle)
+        }
+    }
+}
+
+@Extern(name = "sv_hardware_release")
+private fun releaseHardware(frame: Ptr<Unit>)

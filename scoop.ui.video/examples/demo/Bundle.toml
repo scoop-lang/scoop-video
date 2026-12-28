@@ -1,7 +1,7 @@
 [bundle]
 schema = 1
 name = "video-demo"
-version = "0.1.1"
+version = "0.1.3"
 identifier = "org.scoop.examples.video-demo"
 display-name = "Scoop Video"
 description = "Local video player built with Scoop UI"
@@ -64,7 +64,7 @@ terminal = false
 [bundle.linux.deb]
 maintainer = "Scoop contributors"
 section = "video"
-# Runtime packages for Ubuntu 26.04 amd64, matching the build environment in CI.
+# Runtime packages for Ubuntu 26.04 amd64 and arm64, matching the build environment in CI.
 depends = [
     "libgtk-4-1 (>= 4.18)", "libadwaita-1-0 (>= 1.4)", "libglib2.0-0t64",
     "libavformat62", "libavcodec62", "libavutil60", "libswscale9", "libswresample6",

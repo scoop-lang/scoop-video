@@ -74,10 +74,11 @@ release 验证覆盖系统 NV12、系统音轨、CPU 解码、慢视频丢帧、
 
 ## 6. Linux 后端（2026-12-13）
 
-平台代码按 Cone 条件拆分。`src/` 是通用的播放编排、同步、浮层和 NV12 着色器；`platform/darwin`、`native/darwin` 放 AVFoundation / Metal 实现；`platform/linux`、`native/linux` 放 FFmpeg / VA-API / EGL 实现。两个平台的 `SystemVideoDecoder` / `SystemAudioDecoder` 公开构造与行为相同。
+平台代码按 Cone 条件拆分。`src/` 是通用的播放编排、同步、浮层和 NV12 着色器；`platform/darwin`、`native/darwin` 放 macOS 与 iOS 共用的 AVFoundation / Metal 实现；`platform/linux`、`native/linux` 放 FFmpeg / VA-API 和 EGL / Vulkan 实现。各平台的 `SystemVideoDecoder` / `SystemAudioDecoder` 公开构造与行为相同。
 
-- 视频由 `AsyncVideoDecoder` 在后台运行 FFmpeg 读者。Canvas 是 GLES 设备且 EGL 支持 dma-buf 导入时，按 EGL 设备的 render node 打开 VA-API，在呈现画面的 GPU 上解码。工作线程把解码结果映射成 DRM PRIME。UI 线程首次绘制时为 R8 / GR88 两个平面创建 EGLImage，绑定为 `GL_TEXTURE_2D`，以 `NativeGpuTexture.GLES` 导入后由通用 NV12 着色器采样，不经过 CPU。
-- VA surface 一直保留到 Skia 释放纹理为止。纹理和 EGLImage 的删除排队到 UI 线程，在上下文为当前时执行；工作线程丢弃的帧从未绑定过 GL 对象，可以在任意线程关闭。解码器关闭时先 drain 设备，再回收队列。
+- 视频由 `AsyncVideoDecoder` 在后台运行 FFmpeg 读者。Canvas 是 GLES 设备且 EGL 支持 dma-buf 导入时，按 EGL 设备的 render node 打开 VA-API，在呈现画面的 GPU 上解码。工作线程把解码结果映射成 DRM PRIME，用 `EGL_NO_CONTEXT` 为 R8 / GR88 两个平面创建 EGLImage。UI 线程首次绘制时将它们绑定为 `GL_TEXTURE_2D`，以 `NativeGpuTexture.GLES` 导入后由通用 NV12 着色器采样，不经过 CPU。
+- Vulkan 根据物理设备的 DRM render node 选择 VA-API 设备。解码线程将 DRM PRIME 平面及 modifier 导入外部内存。绘制时在 Skia 的图形队列上接管外部图像、复制 R8 和 RG8 平面并交还所有权，通过 NV12 着色器采样复制后的纹理。像素始终留在 GPU 上。下一次绑定或关闭时检查复制完成的 fence，回收输入图像及 VA 帧。输出纹理由 Skia 的图像所有者独立持有。
+- EGL 路径中 VA surface 一直保留到 Skia 释放纹理为止。最后一个引用释放时销毁 EGLImage。GL 纹理名排队到 UI 线程，在上下文为当前时删除。工作线程丢弃的帧没有 GL 纹理名，可以在任意线程关闭。解码器关闭时先 drain 设备，再回收队列。
 - 不适合着色器的画面会下载到内存，经 libswscale 转为 RGBA，包括 10-bit、非 NV12、全范围、隔行、非左侧 / 中心色度位置及非 BT.709 矩阵。没有 VA-API、驱动不支持或 Canvas 不是 GPU 时，整条流走 CPU 解码。未标注矩阵的 HD 画面按 BT.709 处理，未标注的传递函数按 BT.709 / BT.601 的共同曲线处理，两条路径一致。
 - 音频由 FFmpeg 解码，经 libswresample 转为 48 kHz 双声道。单声道按原电平复制到两个声道，与 AVFoundation 相同。音频定位时从目标前 100 ms 或更早开始解码，按采样帧裁到目标。MKV 常常只为视频建立索引，因此有视频的 MKV 按视频关键帧定位，避免从头扫描未索引的音轨。结尾按音轨时长截掉编码器填充。
 - 连续的 PCM 合并成约 4096 帧的块交给 `AsyncAudioDecoder`。UI 可连续取出多块，按当前音量缩放后非阻塞提交给 250 ms 的输出队列。默认同步策略在启动和欠载后等待 100 ms 的缓冲，片尾可提前播放余量。

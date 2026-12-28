@@ -1,6 +1,7 @@
 #import "planes.h"
 #import <CoreMedia/CoreMedia.h>
-#import <IOSurface/IOSurface.h>
+#import <IOSurface/IOSurfaceRef.h>
+#import <TargetConditionals.h>
 
 static void retainFrame(void *p) { CFRetain(p); }
 static void releaseFrame(void *p, uint32_t state) {
@@ -52,8 +53,14 @@ static bool matches(CVPixelBufferRef buffer, CFStringRef key,
         kCVReturnSuccess)
       return nil;
     id<MTLTexture> t = CVMetalTextureGetTexture(_maps[p]);
+    bool planeMatches = t.iosurfacePlane == p;
+#if TARGET_OS_IOS && TARGET_OS_SIMULATOR
+    // Simulator Metal also reports plane 0 for the half-size RG8 chroma
+    // view. Verify the backing surface, plane-specific format and extent.
+    planeMatches |= p == 1 && t.iosurfacePlane == 0;
+#endif
     if (!t || t.device != device || t.iosurface != source ||
-        t.iosurfacePlane != p || t.pixelFormat != formats[p] || t.width != w ||
+        !planeMatches || t.pixelFormat != formats[p] || t.width != w ||
         t.height != h)
       return nil;
     t.label = p ? @"AVPlayer UV / plane 1" : @"AVPlayer Y / plane 0";

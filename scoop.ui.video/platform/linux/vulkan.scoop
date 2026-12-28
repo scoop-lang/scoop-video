@@ -1,0 +1,54 @@
+package scoop.ui.video
+
+import scoop.graphics.GraphicsException
+import scoop.graphics.native.*
+
+private val vkR8 = 9u
+
+private val vkRg8 = 16u
+
+// VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL after the copy on Skia's queue.
+private val shaderReadOnly = 5u
+
+@Unsafe
+internal fun vulkanPlanes(handle: Ptr<Unit>, frame: Ptr<Unit>): LinuxPlanes {
+    val planes = bindPlanes(handle, frame)
+    val y = planes.y ?: throw GraphicsException("Could not copy the VA-API frame into Vulkan")
+    val uv = planes.uv ?: throw GraphicsException("Could not copy the VA-API frame into Vulkan")
+    return LinuxPlanes(
+        NativeGpuTexture.Vulkan(y, shaderReadOnly), NativeGpuTexture.Vulkan(uv, shaderReadOnly),
+        NativeGpuFormat.Vulkan(vkR8), NativeGpuFormat.Vulkan(vkRg8),
+        planes.width, planes.height, planes.uvWidth, planes.uvHeight,
+        planes.owner, planes.chromaX
+    )
+}
+
+@CLayout
+private struct VulkanPlanes(
+    val y: Ptr<Unit>?,
+    val uv: Ptr<Unit>?,
+    val width: Int,
+    val height: Int,
+    val uvWidth: Int,
+    val uvHeight: Int,
+    val owner: NativeGpuImageOwner,
+    val chromaX: Float
+)
+
+@Extern(name = "sv_vulkan_open")
+internal fun openVulkan(
+    instance: Ptr<Unit>,
+    physical: Ptr<Unit>,
+    device: Ptr<Unit>,
+    queue: Ptr<Unit>,
+    family: UInt
+): Ptr<Unit>?
+
+@Extern(name = "sv_vulkan_render_node")
+internal fun vulkanRenderNode(vulkan: Ptr<Unit>): Ptr<Unit>
+
+@Extern(name = "sv_vulkan_bind")
+private fun bindPlanes(vulkan: Ptr<Unit>, frame: Ptr<Unit>): VulkanPlanes
+
+@Extern(name = "sv_vulkan_close")
+internal fun closeVulkan(vulkan: Ptr<Unit>)

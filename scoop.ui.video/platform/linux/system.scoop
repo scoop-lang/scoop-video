@@ -4,12 +4,13 @@ import scoop.platform.fs.Path
 import scoop.time.Duration
 
 /**
- * FFmpeg on a background reader. On a GLES canvas, VA-API decodes on the presenting GPU and
- * NV12 pictures are sampled from dma-buf textures; other pictures become RGBA images.
+ * FFmpeg on a background reader. VA-API decodes on the presenting GPU. GLES samples exported
+ * NV12 planes directly and Vulkan copies them on the graphics queue. Pictures that cannot
+ * be decoded or imported on this GPU become RGBA images.
  */
 public class SystemVideoDecoder public constructor(context: VideoDecoderContext) : VideoDecoder {
     private val source = context.source
-    private val presenter = GlesPresenter.open(context.device)
+    private val presenter = LinuxPresenter.open(context.device)
     private val decoder = startVideo(source, presenter)
     public override val duration: Duration? get() = decoder.duration
     public override fun discardedFrames(): Long = decoder.discardedFrames()
@@ -23,9 +24,9 @@ public class SystemVideoDecoder public constructor(context: VideoDecoderContext)
     }
 }
 
-private fun startVideo(source: Path, presenter: GlesPresenter?): AsyncVideoDecoder {
+private fun startVideo(source: Path, presenter: LinuxPresenter?): AsyncVideoDecoder {
     val hardware: HardwarePresenter? = when (presenter) {
-        case Some(val gles) -> Some(gles)
+        case Some(val gpu) -> Some(gpu)
         case None -> None
     }
     try {

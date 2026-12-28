@@ -1,6 +1,6 @@
 # Scoop Video
 
-**scoop.ui.video** 是 macOS、Linux 和 Windows 的 Scoop UI 视频组件。视频解码、音频解码、同步策略和浮层均有公开接口。macOS 默认通过 AVFoundation 取得 NV12 IOSurface 和音轨 PCM，通过 Canvas / Metal 显示画面；Linux 默认通过 FFmpeg 解码，VA-API 画面以 dma-buf 纹理在 Canvas / GLES 上显示；Windows 默认通过 FFmpeg D3D12VA 在呈现画面的 D3D12 设备上解码，NV12 平面在 GPU 上复制为纹理，在 Canvas / D3D12 上显示。各平台都通过 scoop.audio 输出音频，也可接入自己的硬件后端或 CPU 软件解码器。
+**scoop.ui.video** 是 macOS、iOS、Linux 和 Windows 的 Scoop UI 视频组件。视频解码、音频解码、同步策略和浮层均有公开接口。macOS 和 iOS 默认通过 AVFoundation 取得 NV12 IOSurface 和音轨 PCM，通过 Canvas / Metal 显示画面；Linux 默认通过 FFmpeg 解码，VA-API 画面通过 DMA-BUF 交给 EGL / GLES 或 Vulkan；Windows 默认通过 FFmpeg D3D12VA 在呈现画面的 D3D12 设备上解码，NV12 平面在 GPU 上复制为纹理，在 Canvas / D3D12 上显示。各平台都通过 scoop.audio 输出音频，也可接入自己的硬件后端或 CPU 软件解码器。
 
 系统视频后端的 GPU 路径面向本地、逐行、8-bit SDR、视频范围 BT.709；Linux 上其余画面由 libswscale 转成 RGBA 显示。软件示例用 FFmpeg 在 CPU 解码，libswscale / libswresample 提供 RGBA8 和 48 kHz 双声道 float32。测试覆盖 H.264、AAC 和 44.1 kHz 单声道 WAV。Demo 用三个独立的格式库读取字幕，通过组件的 overlay 显示。字幕解析、排版和选轨都留在组件之外。
 
@@ -60,15 +60,39 @@ Demo 默认先用 AVFoundation。视频轨无法解码、首帧前发生错误�
 
 运行时优先从应用的 `Contents/Frameworks` 加载 FFmpeg 9，再尝试 Homebrew 的 `/opt/homebrew/opt/ffmpeg/lib`（Apple Silicon）或 `/usr/local/opt/ffmpeg/lib`（Intel）。[打包后的应用](#打包-demo)在没有 Homebrew 的 Mac 上也能使用 FFmpeg。从源码运行且没有安装 FFmpeg 时，AVFoundation 和外挂 SRT、ASS、SSA 仍可用。
 
+### iOS 与模拟器
+
+支持 ARM64 真机 `aarch64-apple-ios` 和 Apple Silicon 模拟器 `aarch64-apple-ios-sim`。用 Xcode 和 iOS 17.4 或更高的部署版本构建宿主。新建项目可用 `scoop-ios` 0.1.1 的默认配置。已有项目请核对 `ios/App.xcconfig` 中的 `IPHONEOS_DEPLOYMENT_TARGET`。
+
+在应用中使用下方的 [VideoController 和 videoPlayer](#组件与控制器)。AVFoundation 提供视频帧和音轨，Metal 显示 NV12 画面。音频输出使用 `scoop.audio`，宿主管理 `AVAudioSession` 的类别和激活状态。iOS 构建不包含桌面 Demo 和 FFmpeg 后端。
+
+在 macOS 上编译并链接组件与字幕库的测试程序可运行以下命令。
+
+~~~sh
+scoopup target add aarch64-apple-ios aarch64-apple-ios-sim --skip-docs
+for target in aarch64-apple-ios aarch64-apple-ios-sim; do
+  scoop test --target "$target" --ios-deployment-target 17.4 --release --no-run \
+    -p scoop:scoop.ui.video -p scoop:scoop.video.srt -p scoop:scoop.video.ass
+done
+~~~
+
+在已启动且支持 Metal 的模拟器上，下面的命令会运行组件测试，检查首帧、跳转后的画面和音轨解码。测试事件写入临时目录中的 `events.jsonl`。
+
+~~~sh
+events=$(mktemp -d)
+SIMCTL_CHILD_SCOOP_TEST_RUN_DIR="$events" SIMCTL_CHILD_TMPDIR="$events" \
+  xcrun simctl spawn booted "$PWD/target/aarch64-apple-ios-sim/release/scoop/scoop.ui.video/tests/scoop.ui.video"
+~~~
+
 ### Linux
 
-Linux x86-64 需要 FFmpeg、EGL / GLES 和 GTK 4 的开发包。仅安装 `ffmpeg` 命令行工具会缺少编译所需的头文件和链接库。以 CI 使用的 Ubuntu 26.04 为例，先安装依赖，再构建 Demo。
+Linux GNU x86-64 和 ARM64 需要 FFmpeg、EGL / GLES、Vulkan 和 GTK 4 的开发包。仅安装 `ffmpeg` 命令行工具会缺少编译所需的头文件和链接库。以 CI 使用的 Ubuntu 26.04 为例，先安装依赖，再构建 Demo。
 
 ~~~sh
 sudo apt-get update
 sudo apt-get install -y build-essential pkg-config \
   libavformat-dev libavcodec-dev libavutil-dev libswscale-dev libswresample-dev \
-  libgtk-4-dev libadwaita-1-dev libdbusmenu-glib-dev libegl-dev libgles-dev \
+  libgtk-4-dev libadwaita-1-dev libdbusmenu-glib-dev libegl-dev libgles-dev libvulkan-dev \
   libfontconfig-dev libfreetype-dev libx11-dev libxkbcommon-dev
 scoop build --example demo --release --locked
 ~~~
@@ -79,12 +103,26 @@ scoop build --example demo --release --locked
 scoop run --example demo --release -- scoop.ui.video/tests/data/video-audio.mp4
 ~~~
 
-硬件解码可选。播放器按 EGL 设备的 render node 打开 VA-API，在呈现画面的 GPU 上解码。没有匹配的 VA-API 驱动时自动使用 CPU 解码。能由 NV12 着色器显示的画面直接从 dma-buf 纹理采样，其余画面在 CPU 上转换，包括 10-bit、4:4:4、全范围、隔行或其他矩阵，以及驱动不支持的编码。
+播放时跟随 `scoop.surface` 选中的 GPU 和绘图后端。可用 `SCOOP_RENDERER=gles` 或 `SCOOP_RENDERER=vulkan` 单独验证。两条路径都在对应的 DRM render node 上打开 VA-API，通过 DMA-BUF 传递 NV12 帧。
+
+- EGL / GLES 直接采样两个 EGLImage。
+- Vulkan 在同一条图形队列上把两个平面复制到 R8 和 RG8 纹理，再由 Skia 采样。复制在 GPU 上完成。应用运行时按需加载 Vulkan。
+
+缺少匹配的 VA-API 驱动、设备无法导入 DMA-BUF 或编码不受支持时保留软件路径。10-bit、4:4:4、全范围、隔行或其他矩阵的画面由 CPU 转换。
+
+在支持 H.264 硬解和 DMA-BUF 导入的 Wayland 桌面上，可以分别验证两种后端。该测试要求窗口使用指定后端，播放至片尾，且每一帧都来自 VA-API。任何软件帧都会使测试失败。
+
+~~~sh
+for backend in gles vulkan; do
+  SCOOP_RENDERER="$backend" \
+    scoop test scoop.ui.video --release --ignored --filter VaapiWindowTest || exit 1
+done
+~~~
 
 GNOME 锁屏或窗口不可见时合成器不会发送帧回调。无桌面环境运行窗口测试时，可额外安装 Weston 和 Mesa 软件渲染驱动。下面的命令在子 shell 中启动临时 Wayland 会话。
 
 ~~~sh
-sudo apt-get install -y weston libgl1-mesa-dri
+sudo apt-get install -y weston libgl1-mesa-dri mesa-vulkan-drivers
 (
   XDG_RUNTIME_DIR=$(mktemp -d) || exit 1
   export XDG_RUNTIME_DIR
@@ -130,41 +168,29 @@ Windows x64 需要安装 Visual Studio 的「使用 C++ 的桌面开发」工作
 
 ### 打包 Demo
 
-三个平台共用 [Bundle.toml](scoop.ui.video/examples/demo/Bundle.toml)。在目标系统上准备好上面的构建依赖后，从仓库根目录运行对应命令。打包工具会构建 release 版本，并打印 `target/bundle/` 下的完整产物路径。
+先用 `scoop install scoop:scoop-bundle:0.1.1` 安装打包工具，Windows 将命令中的 `scoop` 换成 `sco`。三个桌面平台共用 [Bundle.toml](scoop.ui.video/examples/demo/Bundle.toml)。在目标系统上准备好上面的构建依赖后，从仓库根目录运行对应命令。打包工具会构建 release 版本，并打印 `target/bundle/` 下的完整产物路径。
 
 | 平台 | 打包命令 | 产物 |
 | --- | --- | --- |
 | macOS | `scripts/bundle-macos.sh --locked` | `Scoop Video.app` |
-| Ubuntu 26.04 x86-64 | `scoop bundle scoop.ui.video/examples/demo --locked` | `video-demo_0.1.2-1_amd64.deb` |
-| Windows x64（PowerShell） | `.\scripts\build-windows.ps1 -Bundle` | `video-demo-0.1.2-x86_64.exe` |
+| Ubuntu 26.04 x86-64 | `scoop bundle scoop.ui.video/examples/demo --locked` | `video-demo_0.1.3-1_amd64.deb` |
+| Ubuntu 26.04 ARM64 | `scoop bundle scoop.ui.video/examples/demo --locked` | `video-demo_0.1.3-1_arm64.deb` |
+| Windows x64（PowerShell） | `.\scripts\build-windows.ps1 -Bundle` | `video-demo-0.1.3-x86_64.exe` |
 
 - **macOS** [打包脚本](scripts/bundle-macos.sh)从 `brew --prefix ffmpeg` 或环境变量 `FFMPEG_DIR` 指定的安装目录取库。脚本在 `build/macos` 准备五个动态库的实体文件与随附的许可文件，再调用 `scoop bundle` 收集间接依赖、改写加载路径并生成适合本机测试的 ad-hoc 签名。请使用脚本完成准备和打包。
-- **Ubuntu** 打包前额外运行 `sudo apt-get install -y patchelf dpkg`。在产物目录用 `sudo apt install ./video-demo_0.1.2-1_amd64.deb` 安装，APT 会一并安装运行库。安装后可从应用菜单启动 Scoop Video，或运行 `video-demo`。其他发行版需按其 FFmpeg 等库的 ABI 调整 `bundle.linux.deb.depends`。
+- **Ubuntu** 打包前额外运行 `sudo apt-get install -y patchelf dpkg imagemagick`。在产物目录用 `sudo apt install ./video-demo_0.1.3-1_amd64.deb` 安装，APT 会一并安装运行库。安装后可从应用菜单启动 Scoop Video，或运行 `video-demo`。其他发行版需按其 FFmpeg 等库的 ABI 调整 `bundle.linux.deb.depends`。
 - **Windows** 脚本先链接 FFmpeg，再将播放器、五个 DLL 和共享构建提供的许可证与说明文件打进当前用户的 NSIS 安装包。脚本优先使用 `PATH` 中的 `makensis.exe`，缺少时下载 NSIS 3.13，校验 SHA-256 后缓存到 `build\deps`。普通构建无需 NSIS。
 
 ### 组件依赖
 
-PCM 流暂停 / 恢复由 registry 上的 scoop.audio 0.1.1 提供。消费方声明：
+在应用的 `Cone.toml` 中按需添加依赖。视频组件会自动引入支持 iOS 的 `scoop.audio` 0.1.8。
 
 ~~~toml
 [dependencies]
-"scoop:scoop.ui.video" = { path = "../scoop-video/scoop.ui.video", version = "0.1.2" }
+"scoop:scoop.ui.video" = "0.1.3"
+"scoop:scoop.video.srt" = "0.1.3"
+"scoop:scoop.video.ass" = "0.1.3"
 ~~~
-
-本地尚未更新安装工具链时，可直接使用本轮构建的开发命令。从工作区根设置：
-
-~~~sh
-SCOOP_VIDEO_BIN=../scoop/target/release/scoop
-SCOOP_VIDEO_COMPILER=../scoop/target/release/scoopc
-SCOOP_VIDEO_SYSROOT=../scoop-install/toolchains/0.1.0-alpha.1-aarch64-apple-darwin
-
-"$SCOOP_VIDEO_BIN" run --example demo --release \
-  --sysroot "$SCOOP_VIDEO_SYSROOT" --scoopc "$SCOOP_VIDEO_COMPILER" \
-  --linker "$SCOOP_VIDEO_SYSROOT/libexec/llvm/bin/ld.lld" \
-  -- scoop.ui.video/tests/data/video-audio.mp4
-~~~
-
-安装目录中的旧版 f8c910eb4a93 不能完成新实现的 release 构建。当前源码修正了晚期不可达分支的 GC 站点清理，以及动态依赖通过绝对路径别名加载的解析；没有修改已安装的工具。
 
 ## 组件与控制器
 
@@ -212,7 +238,7 @@ class Movie(private val source: Path, scope: ComponentScope) : Component(scope) 
 
 [完整接口](scoop.ui.video/src/decoding.scoop) · [真实 FFmpeg 读者](scoop.ui.video/examples/software/src/readers.scoop) · [软件示例](scoop.ui.video/examples/software/README.md)
 
-组件默认后端不变。应用可通过 `ffmpegAvailable()` 检查运行库，并用现有工厂显式选择软件解码。Linux 和 Windows 上默认的系统解码器仍优先使用 GPU。
+桌面应用可通过 `ffmpegAvailable()` 检查运行库，并用现有工厂显式选择软件解码。Linux 和 Windows 上默认的系统解码器仍优先使用 GPU。
 
 ~~~scoop
 val player = VideoController(
@@ -234,7 +260,7 @@ syncPolicy(PlaybackSyncContext) 返回 PlaybackSyncDecision。上下文含墙钟
 
 ## 字幕、弹幕和多个浮层
 
-下列 Cone 均可独立使用，无需依赖 `scoop.ui.video`。时间区间包含起点、不含终点。[Demo 加载与选轨](scoop.ui.video/examples/demo/src/subtitles.scoop) 和 [绘制](scoop.ui.video/examples/demo/src/captions.scoop) 展示了如何将格式数据关联到播放快照。
+下列 Cone 均可独立使用，无需依赖 `scoop.ui.video`。Registry 上的 SRT 和 ASS 解析器是纯 Scoop 库，无原生依赖，也不限制目标平台。读取内嵌字幕的 `scoop.video.tracks` 依赖 FFmpeg，可从本仓库引用。时间区间包含起点、不含终点。[Demo 加载与选轨](scoop.ui.video/examples/demo/src/subtitles.scoop) 和 [绘制](scoop.ui.video/examples/demo/src/captions.scoop) 展示了如何将格式数据关联到播放快照。
 
 | 库 | 主要接口 |
 | --- | --- |
@@ -299,21 +325,24 @@ scoop test --example software --release --ignored \
 
 CI 和 Release 每次运行都从[官网发行索引](https://release.scoop-lang.org/latest.toml)读取一次最新版本，测试、打包和发布共用这一版 Scoop。CI 先用 `pm resolve` 根据当前工具链调整工作目录里的 `Cone.lock`，优先沿用兼容的依赖版本。随后用 `pm fetch --locked` 下载对应平台的原生库，再以 `--frozen` 构建和测试。
 
-[CI](.github/workflows/ci.yml) 在 PR 和推送到 `main` 时运行。Linux x86-64、macOS ARM64 和 Windows x64 作业检查格式和组件、构建 release demo 并运行测试。
+[CI](.github/workflows/ci.yml) 在 PR 和推送到 `main` 时运行。Linux x86-64 和 ARM64、macOS ARM64 和 Windows x64 作业检查格式和组件、构建 release demo 并运行测试。
 
-- Linux 用 headless Weston 和 Mesa 运行组件及软件解码示例的常规测试，包括窗口播放和进度条交互。
+- Linux 用 headless Weston 和 Mesa 运行窗口播放、进度条交互、Vulkan 双平面复制及着色器测试。x86-64 作业还在 Wasm GC 上运行 SRT 和 ASS 测试。
 - macOS 和 Windows 运行字幕库和不依赖 Metal 或 D3D12 设备的解码测试。Windows 还使用与仓库头文件匹配的 FFmpeg 9.0.2 运行软件解码测试。
+- macOS 作业还交叉编译并链接 iOS 真机和模拟器的组件、SRT 和 ASS 测试。模拟器播放测试在本机检查 AVFoundation 定位前后的 Metal 像素。
 - 真实音频输出设备用例保留为本地 `--ignored` 测试。
 
-CI 用 Scoop PM 生成源码包和索引，复用 `scoop-base-cones` 的脚本在本地模拟 S3 发布、重试和冲突。可以从 Actions 下载 `registry-candidate`。手动运行 [Release](.github/workflows/release.yml) 并输入形如 `scoop/scoop.ui.video/v0.1.2` 的标签，可为所选 Git ref 预演打包。预演不读取发布凭据，也不写入 R2。
+CI 用 Scoop PM 为 `scoop.ui.video`、`scoop.video.srt`、`scoop.video.ass` 分别生成独立的候选源码包和索引，复用 `scoop-base-cones` 的脚本在本地模拟 S3 发布、重试和冲突。可以从 Actions 下载 `registry-candidate`。手动运行 [Release](.github/workflows/release.yml) 并输入形如 `scoop/scoop.ui.video/v0.1.3` 的标签，可为所选 Git ref 预演打包。预演不读取发布凭据，也不写入 R2。
 
 正式发布前，在仓库 **Settings → Secrets and variables → Actions** 配置 secrets `R2_ACCESS_KEY_ID`、`R2_SECRET_ACCESS_KEY` 和 variables `R2_ENDPOINT_URL`、`R2_BUCKET_NAME`。空值或 `REPLACE_ME` 会阻止上传。
 
-先将根 [Cone.toml](Cone.toml) 中的工作区版本和本地依赖版本一起更新，刷新 `Cone.lock` 并合入 `main`。在对应提交上推送与包版本一致的标签，例如发布 `0.1.2` 时运行以下命令。
+先将根 [Cone.toml](Cone.toml) 中的工作区版本和本地依赖版本一起更新，刷新 `Cone.lock` 并合入 `main`。在对应提交上推送与包版本一致的标签，例如发布 `0.1.3` 时运行以下命令。
 
 ~~~sh
-git tag scoop/scoop.ui.video/v0.1.2
-git push origin refs/tags/scoop/scoop.ui.video/v0.1.2
+for name in scoop.ui.video scoop.video.srt scoop.video.ass; do
+  tag="scoop/$name/v0.1.3"
+  git tag "$tag" && git push origin "refs/tags/$tag" || exit 1
+done
 ~~~
 
-只有推送版本标签才会发布。Release 复用同一提交在 `main` 上通过的 push CI，未查到时重新运行三平台测试。标签与实际包坐标一致且验证通过后，发布作业上传本次的候选包、写入版本详情、更新单包索引并同步 Registry 的 `packages.json` 搜索目录。发布工具保留手动部署的 `index.html`。同版本的相同内容可安全重试，内容冲突时停止发布。
+只有推送版本标签才会发布。Release 复用同一提交在 `main` 上通过的 push CI，未查到时重新运行完整测试。标签与实际包坐标一致且验证通过后，发布作业上传本次的候选包、写入版本详情、更新单包索引并同步 Registry 的 `packages.json` 搜索目录。发布工具保留手动部署的 `index.html`。同版本的相同内容可安全重试，内容冲突时停止发布。

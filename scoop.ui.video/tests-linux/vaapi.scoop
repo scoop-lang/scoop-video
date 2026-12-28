@@ -1,0 +1,118 @@
+package scoop.ui.video
+
+import scoop.compiler.includeBytes
+import scoop.graphics.native.GpuBackend
+import scoop.platform.env.environmentVariable
+import scoop.platform.fs.*
+import scoop.platform.fs.Path
+import scoop.platform.time.MonotonicTimeSource
+import scoop.test.*
+import scoop.time.Duration
+import scoop.ui.*
+import scoop.window.*
+
+// Use --ignored on a real Wayland desktop with SCOOP_RENDERER=vulkan or gles.
+@Test(useProcess = true)
+private class VaapiWindowTest {
+    @Test
+    @Ignore("Requires a Wayland desktop with a VA-API H.264 decoder and DMA-BUF import")
+    fun windowPlaysHardwareFramesOnTheSelectedGpu() {
+        val backend = when (environmentVariable("SCOOP_RENDERER")?.decodeUtf8() ?: "") {
+            case "vulkan" -> GpuBackend.Vulkan
+            case "gles" -> GpuBackend.GLES
+            else -> throw IllegalArgumentException(Some("Select SCOOP_RENDERER=vulkan or gles"))
+        }
+        val directory = createTempDirectory()
+        try {
+            val path = directory.resolve(Path.fromString("vaapi.mp4"))
+            path.writeAllBytes(includeBytes("../tests/data/video.mp4"))
+            runWindow(HardwareTrial(path, backend))
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
+    private fun runWindow(trial: HardwareTrial) {
+        UiHost(
+            onRootError = { _, error ->
+                trial.failure = Some(error)
+                trial.owner!!.requestExit()
+            }
+        ) { host, active, event ->
+            when (event) {
+                case Resumed -> {
+                    trial.owner = Some(active)
+                    active
+                        .setControlFlow(
+                            ControlFlow.WaitUntil(MonotonicTimeSource.now() + Duration.seconds(12L))
+                        )
+                    val window = active.createWindow(windowAttributes { title = "VA-API video" })
+                    host.attach(window, { mount -> HardwareView(trial, mount) })
+                }
+
+                case NewEvents(StartCause.Deadline) -> active.requestExit()
+                else -> {}
+            }
+        }
+            .use { host -> Application().run(host) }
+        when (trial.failure) {
+            case Some(val error) -> throw error
+            case None -> {}
+        }
+        assertTrue(trial.presented && trial.finished, Some("VA-API playback did not finish"))
+    }
+}
+
+private class HardwareTrial(val path: Path, val backend: GpuBackend) {
+    var owner: ActiveApplication? = None
+    var failure: Throwable? = None
+    var presented = false
+    var finished = false
+}
+
+private class HardwareView(private val trial: HardwareTrial, scope: ComponentScope) :
+    Component(scope) {
+    public override fun render(): View {
+        val state = trial
+        return videoPlayer(trial.path) {
+            muted = true
+            showControls = false
+            videoDecoder = Some(
+                { context ->
+                    assertEquals(state.backend, context.device!!.backend)
+                    HardwareOnlyDecoder(context)
+                }
+            )
+            onFrame = { snapshot -> if (snapshot.videoPosition != None) state.presented = true }
+            onEnded = {
+                state.finished = true
+                state.owner!!.requestExit()
+            }
+        }
+    }
+}
+
+private class HardwareOnlyDecoder(context: VideoDecoderContext) : VideoDecoder {
+    private val decoder = SystemVideoDecoder(context)
+    public override val duration: Duration? get() = decoder.duration
+
+    public override fun poll(request: VideoDecodeRequest): VideoDecodeResult {
+        val result = decoder.poll(request)
+        when (result) {
+            case Frame(val frame) -> {
+                if (!(frame is HardwareVideoFrame)) {
+                    frame.close()
+                    return VideoDecodeResult
+                        .Failed("Expected VA-API + DMA-BUF, got a software frame")
+                }
+            }
+
+            else -> {}
+        }
+        return result
+    }
+
+    public override fun close() {
+        decoder.close()
+    }
+}
