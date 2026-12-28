@@ -46,12 +46,13 @@ jobs:
       - uses: scoop-lang/scoop-base-cones/.github/actions/install-scoop@9ddb93a89a7f2fc5e68e9ccea2ea31814faa126558678575b55948f92e71fcdb
         with:
           version: ${{ needs.scoop.outputs.version }}
-          target: x86_64-pc-windows-msvc-ucrt
       - name: Fetch the bundler and player dependencies for Windows
         env:
           SCOOP_PACKAGE_CACHE_DIR: ${{ runner.temp }}/windows-packages
         run: |
           target=x86_64-pc-windows-msvc-ucrt
+          # Keep the Linux host SDK for the bundler's build dependencies.
+          scoopup target add "$target" --skip-docs
           # Match 'sco install', which resolves the published manifest without a lock.
           scoop pm resolve bundler --target "$target" --lockfile "$RUNNER_TEMP/bundler.lock"
           scoop pm fetch bundler --target "$target" --lockfile "$RUNNER_TEMP/bundler.lock" --locked
