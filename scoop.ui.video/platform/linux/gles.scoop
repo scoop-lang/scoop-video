@@ -33,14 +33,14 @@ private struct GlesPlanes(
 )
 
 @Extern(name = "sv_gles_open")
-internal fun openGles(display: Ptr<Unit>): Ptr<Unit>?
+internal fun openGles(display: Ptr<Unit>): Ptr<Unit>? !{}
 
 /** The render node, owned by the presenter's native state. */
 @Extern(name = "sv_gles_render_node")
-internal fun glesRenderNode(gles: Ptr<Unit>): Ptr<Unit>
+internal fun glesRenderNode(gles: Ptr<Unit>): Ptr<Unit> !{}
 
 @Extern(name = "sv_gles_bind")
-private fun bindPlanes(gles: Ptr<Unit>, frame: Ptr<Unit>): GlesPlanes
+private fun bindPlanes(gles: Ptr<Unit>, frame: Ptr<Unit>): GlesPlanes !{}
 
 @Extern(name = "sv_gles_close")
-internal fun closeGles(gles: Ptr<Unit>)
+internal fun closeGles(gles: Ptr<Unit>) !{}

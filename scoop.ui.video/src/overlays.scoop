@@ -12,7 +12,7 @@ public struct VideoOverlayContext(
 )
 
 public enum VideoOverlayContent {
-    Draw((Canvas, VideoOverlayContext) -> Unit), View(View)
+    Draw((Canvas, VideoOverlayContext) -> Unit !{Throw<Throwable>}), View(View)
 }
 
 /** One ordinary UI layer, drawn in declaration order with independent blending. */
@@ -29,7 +29,7 @@ public class VideoOverlay public constructor(
 }
 
 public fun videoOverlay(
-    draw: (Canvas, VideoOverlayContext) -> Unit,
+    draw: (Canvas, VideoOverlayContext) -> Unit !{Throw<Throwable>},
     opacity: Double = 1.0,
     blendMode: BlendMode = BlendMode.SrcOver
 ): VideoOverlay = VideoOverlay(

@@ -14,7 +14,7 @@ internal class VideoView(private val props: Props<VideoInput>, scope: ComponentS
     private var attached = false
     private var opened = false
     private var device: GpuDevice? = None
-    private var notify: ForeignCallback<(Ptr<Unit>) -> Int>? = None
+    private var notify: ForeignCallback<(Ptr<Unit>) -> Int !{Throw<Throwable>}>? = None
     private val controls = PlaybackControls(scope, { model })
     private val black = Paint(Color.Black, antiAlias = false)
     private val timer = scope.createDeadline { scope.requestFrame() }
@@ -27,7 +27,7 @@ internal class VideoView(private val props: Props<VideoInput>, scope: ComponentS
         attached = true
         @Unsafe {
             notify = Some(
-                foreignCallback<(Ptr<Unit>) -> Int>(
+                foreignCallback<(Ptr<Unit>) -> Int !{Throw<Throwable>}>(
                     { wake() }, 0,
                     ForeignCallbackMode.Reusable
                 )
@@ -95,7 +95,10 @@ internal class VideoView(private val props: Props<VideoInput>, scope: ComponentS
         return 1
     }
 
-    private fun deliver(current: VideoController, action: (VideoPlayerOptions) -> Unit) {
+    private fun deliver(
+        current: VideoController,
+        action: (VideoPlayerOptions) -> Unit !{Throw<Throwable>}
+    ) {
         scope
             .application
             .proxy()

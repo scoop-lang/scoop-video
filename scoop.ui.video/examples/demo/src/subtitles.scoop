@@ -295,7 +295,7 @@ internal class SubtitleLoader(private val scope: ComponentScope) {
         source: Path,
         explicit: Array<Path>,
         playback: SubtitleClock,
-        publish: ((SubtitleSelection) -> Unit) -> Unit
+        publish: ((SubtitleSelection) -> Unit !{Throw<Throwable>}) -> Unit !{Throw<Throwable>}
     ) {
         val cancelled = playback.cancelled
         val paths = ArrayList<Path>()
@@ -363,7 +363,7 @@ internal class SubtitleLoader(private val scope: ComponentScope) {
         reader: SubtitleTrackReader,
         playback: SubtitleClock,
         catalog: List<CaptionTrack>,
-        publish: ((SubtitleSelection) -> Unit) -> Unit
+        publish: ((SubtitleSelection) -> Unit !{Throw<Throwable>}) -> Unit !{Throw<Throwable>}
     ) {
         var start = 0L
         var end = 0L

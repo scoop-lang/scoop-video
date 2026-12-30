@@ -8,8 +8,10 @@ import scoop.time.Duration
 /** A transferred video frame. Close releases its image or native backing once. */
 public interface VideoFrame : Closeable {
     public val position: Duration
+        get() !{Throw<Throwable>}
     public val size: Size
-    public fun draw(canvas: Canvas, destination: Rect)
+        get() !{Throw<Throwable>}
+    public fun draw(canvas: Canvas, destination: Rect) !{Throw<Throwable>}
 }
 
 /** An image created on the presentation thread, owned by this video frame. */
@@ -83,24 +85,26 @@ public struct VideoDecodeRequest(
 public class VideoDecoderContext internal constructor(
     public val source: Path,
     public val device: GpuDevice?,
-    internal val notify: ForeignCallback<(Ptr<Unit>) -> Int>
+    internal val notify: ForeignCallback<(Ptr<Unit>) -> Int !{Throw<Throwable>}>
 )
 
 /** UI-thread decoder. poll never waits; asynchronous reader close joins its worker. */
 public interface VideoDecoder : Closeable {
     public val duration: Duration?
-    public fun poll(request: VideoDecodeRequest): VideoDecodeResult
-    public fun discardedFrames(): Long = 0L
+        get() !{Throw<Throwable>}
+    public fun poll(request: VideoDecodeRequest): VideoDecodeResult !{Throw<Throwable>}
+    public fun discardedFrames(): Long !{Throw<Throwable>} = 0L
 }
 
 /** A blocking software reader, owned exclusively by AsyncVideoDecoder's worker. */
 public interface VideoReader : Closeable {
     public val duration: Duration?
-    public fun seek(position: Duration)
-    public fun read(): VideoDecodeResult
+        get() !{Throw<Throwable>}
+    public fun seek(position: Duration) !{Throw<Throwable>}
+    public fun read(): VideoDecodeResult !{Throw<Throwable>}
 }
 
-public typealias VideoDecoderFactory = (VideoDecoderContext) -> VideoDecoder
+public typealias VideoDecoderFactory = (VideoDecoderContext) -> VideoDecoder !{Throw<Throwable>}
 
 public enum AudioAvailability {
     Pending, Present, Missing, Failed(String)
@@ -114,10 +118,12 @@ public enum AudioDecodeResult {
 /** UI-thread, nonblocking producer of interleaved 48 kHz stereo samples. */
 public interface AudioDecoder : Closeable {
     public val availability: AudioAvailability
+        get() !{Throw<Throwable>}
     public val duration: Duration?
-    public fun start(position: Duration)
-    public fun poll(samples: MutableArray<Float>): AudioDecodeResult
-    public fun stop()
+        get() !{Throw<Throwable>}
+    public fun start(position: Duration) !{Throw<Throwable>}
+    public fun poll(samples: MutableArray<Float>): AudioDecodeResult !{Throw<Throwable>}
+    public fun stop() !{Throw<Throwable>}
 }
 
 /** One owned block from a software reader; timestamps are in the media domain. */
@@ -138,12 +144,14 @@ public enum AudioReadResult {
 /** A blocking reader, created, repositioned and closed on one decoder worker. */
 public interface AudioReader : Closeable {
     public val availability: AudioAvailability
+        get() !{Throw<Throwable>}
     public val duration: Duration?
-    public fun seek(position: Duration)
-    public fun read(): AudioReadResult
+        get() !{Throw<Throwable>}
+    public fun seek(position: Duration) !{Throw<Throwable>}
+    public fun read(): AudioReadResult !{Throw<Throwable>}
 }
 
-public typealias AudioDecoderFactory = (Path) -> AudioDecoder
+public typealias AudioDecoderFactory = (Path) -> AudioDecoder !{Throw<Throwable>}
 
 internal fun frameTime(frame: Long): Duration = Duration
     .seconds(

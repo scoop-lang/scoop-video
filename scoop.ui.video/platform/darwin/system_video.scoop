@@ -112,13 +112,13 @@ private class ShaderVideoFrame(
 }
 
 @Extern(name = "sv_frame_time")
-private fun systemFrameTime(player: Ptr<Unit>): Double
+private fun systemFrameTime(player: Ptr<Unit>): Double !{}
 
 @Extern(name = "sv_video_ended")
-private fun systemVideoEnded(player: Ptr<Unit>): Int
+private fun systemVideoEnded(player: Ptr<Unit>): Int !{}
 
 @Extern(name = "sv_duration_frames")
-private fun systemDuration(player: Ptr<Unit>): Long
+private fun systemDuration(player: Ptr<Unit>): Long !{}
 
 internal fun systemNative(decoder: VideoDecoder): Ptr<Unit>? = if (decoder is SystemVideoDecoder)
     decoder.native

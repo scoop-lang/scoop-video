@@ -24,7 +24,7 @@ public fun ffmpegAudioDecoder(source: Path): AudioDecoder = AsyncAudioDecoder {
 }
 
 @Extern(name = "sv_ffmpeg_available")
-private fun available(): Boolean
+private fun available(): Boolean !{}
 
 /** Presents hardware pictures that FFmpeg decoded on the presenting GPU. */
 internal interface HardwarePresenter {
@@ -33,10 +33,11 @@ internal interface HardwarePresenter {
      * a VA-API render node on Linux, a D3D12 presenter on Windows.
      */
     val hardware: Ptr<Unit>
+        get() !{Throw<Throwable>}
 
     /** Takes ownership of the decoder's picture, releasing it if wrapping fails. */
     @Unsafe
-    fun frame(picture: Ptr<Unit>, size: Size, position: Duration): VideoFrame
+    fun frame(picture: Ptr<Unit>, size: Size, position: Duration): VideoFrame !{Throw<Throwable>}
 }
 
 /**
@@ -190,28 +191,28 @@ private struct FfmpegAudio(
 )
 
 @Extern(name = "sv_ffmpeg_open")
-private fun openInput(path: Ptr<Byte>, audio: Boolean, hardware: Ptr<Unit>?): Ptr<Unit>?
+private fun openInput(path: Ptr<Byte>, audio: Boolean, hardware: Ptr<Unit>?): Ptr<Unit>? !{}
 
 @Extern(name = "sv_ffmpeg_status")
-private fun inputStatus(input: Ptr<Unit>): Int
+private fun inputStatus(input: Ptr<Unit>): Int !{}
 
 @Extern(name = "sv_ffmpeg_error")
-private fun inputError(input: Ptr<Unit>): Ptr<Byte>
+private fun inputError(input: Ptr<Unit>): Ptr<Byte> !{}
 
 @Extern(name = "sv_ffmpeg_duration")
-private fun inputDuration(input: Ptr<Unit>): Double
+private fun inputDuration(input: Ptr<Unit>): Double !{}
 
 @Extern(name = "sv_ffmpeg_seek")
-private fun seekInput(input: Ptr<Unit>, time: Long): Int
+private fun seekInput(input: Ptr<Unit>, time: Long): Int !{}
 
 @Extern(name = "sv_ffmpeg_video")
-private fun readVideo(input: Ptr<Unit>): FfmpegVideo
+private fun readVideo(input: Ptr<Unit>): FfmpegVideo !{}
 
 @Extern(name = "sv_ffmpeg_audio")
-private fun readAudio(input: Ptr<Unit>): FfmpegAudio
+private fun readAudio(input: Ptr<Unit>): FfmpegAudio !{}
 
 @Extern(name = "sv_ffmpeg_copy_samples")
-private fun copySamples(input: Ptr<Unit>, target: Ptr<Float>, count: Long)
+private fun copySamples(input: Ptr<Unit>, target: Ptr<Float>, count: Long) !{}
 
 @Extern(name = "sv_ffmpeg_close")
-private fun closeInput(input: Ptr<Unit>)
+private fun closeInput(input: Ptr<Unit>) !{}

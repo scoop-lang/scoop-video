@@ -95,7 +95,7 @@ private class TimelineTrial(
     private val window: Window,
     private val player: VideoController,
     scope: ComponentScope,
-    private val done: (Throwable?) -> Unit
+    private val done: (Throwable?) -> Unit !{Throw<Throwable>}
 ) : Component(scope) {
     public override fun render(): View = videoPlayer(player)
     private val side = ModifierSides(None, None)

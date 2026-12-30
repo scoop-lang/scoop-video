@@ -155,13 +155,13 @@ private struct D3D12Planes(
 )
 
 @Extern(name = "sv_d3d12_open")
-private fun openD3D12(adapter: Ptr<Unit>, device: Ptr<Unit>, queue: Ptr<Unit>): Ptr<Unit>?
+private fun openD3D12(adapter: Ptr<Unit>, device: Ptr<Unit>, queue: Ptr<Unit>): Ptr<Unit>? !{}
 
 @Extern(name = "sv_d3d12_bind")
-private fun bindPlanes(d3d12: Ptr<Unit>, frame: Ptr<Unit>): D3D12Planes
+private fun bindPlanes(d3d12: Ptr<Unit>, frame: Ptr<Unit>): D3D12Planes !{}
 
 @Extern(name = "sv_d3d12_close")
-private fun closeD3D12(d3d12: Ptr<Unit>)
+private fun closeD3D12(d3d12: Ptr<Unit>) !{}
 
 @Extern(name = "sv_hardware_release")
-private fun releaseHardware(frame: Ptr<Unit>)
+private fun releaseHardware(frame: Ptr<Unit>) !{}

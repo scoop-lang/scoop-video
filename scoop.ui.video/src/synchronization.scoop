@@ -23,7 +23,7 @@ public struct PlaybackSyncDecision(
     val audioAdvancing: Boolean = advancing
 )
 
-public typealias VideoSyncPolicy = (PlaybackSyncContext) -> PlaybackSyncDecision
+public typealias VideoSyncPolicy = (PlaybackSyncContext) -> PlaybackSyncDecision !{Throw<Throwable>}
 
 /** Audio is authoritative while available; starvation holds the media clock. */
 public fun audioClockSync(context: PlaybackSyncContext): PlaybackSyncDecision {

@@ -21,7 +21,7 @@ private class CustomPlaybackTest {
             syncPolicy = { context -> wallClockSync(context) }
         )
         @Unsafe {
-            val notify = foreignCallback<(Ptr<Unit>) -> Int>(
+            val notify = foreignCallback<(Ptr<Unit>) -> Int !{Throw<Throwable>}>(
                 { 0 },
                 0,
                 ForeignCallbackMode.Reusable

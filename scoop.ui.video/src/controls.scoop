@@ -48,7 +48,7 @@ private class PlaybackScrub(
 
 internal class PlaybackControls(
     private val scope: ComponentScope,
-    private val controller: () -> VideoController
+    private val controller: () -> VideoController !{Throw<Throwable>}
 ) {
     private val button = scope.createArea(focusable = true)
     private val focus = scope.focusTarget(button)

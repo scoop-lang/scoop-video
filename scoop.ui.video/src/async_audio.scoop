@@ -7,7 +7,8 @@ import scoop.platform.concurrent.Thread
 import scoop.time.Duration
 
 /** Reads ahead two seconds of PCM, also bounding the number of tiny blocks. */
-public class AsyncAudioDecoder public constructor(create: () -> AudioReader) : AudioDecoder {
+public class AsyncAudioDecoder public constructor(create: () -> AudioReader !{Throw<Throwable>}) :
+    AudioDecoder {
     private val lock = Mutex()
     private val changed = ConditionVariable(lock)
     private var stopped = false
@@ -81,7 +82,7 @@ public class AsyncAudioDecoder public constructor(create: () -> AudioReader) : A
             }
     }
 
-    private fun run(create: () -> AudioReader) {
+    private fun run(create: () -> AudioReader !{Throw<Throwable>}) {
         var reader: AudioReader? = None
         var seen = -1L
         try {

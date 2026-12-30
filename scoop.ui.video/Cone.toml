@@ -27,17 +27,17 @@ supported-targets = [
 
 [dependencies]
 "scoop:scoop.core" = "0.1.0"
-"scoop:scoop.std" = "0.1.0"
-"scoop:scoop.audio" = "0.1.8"
-"scoop:scoop.platform" = "0.1.0"
-"scoop:scoop.graphics" = "0.1.12"
-"scoop:scoop.surface" = "0.1.7"
-"scoop:scoop.ui" = "0.1.0"
-"scoop:scoop.window" = "0.1.0"
+"scoop:scoop.std" = "0.2.0"
+"scoop:scoop.audio" = "0.2.0"
+"scoop:scoop.platform" = "0.2.0"
+"scoop:scoop.graphics" = "0.2.0"
+"scoop:scoop.surface" = "0.2.0"
+"scoop:scoop.ui" = "0.2.0"
+"scoop:scoop.window" = "0.2.0"
 
 [test-dependencies]
 "scoop:scoop.test" = "0.1.0"
-"scoop.tests:graphics-native" = { version = "0.1.5", when = { os = "ios" } }
+"scoop.tests:graphics-native" = { version = "0.2.0", when = { os = "ios" } }
 
 [[sources]]
 path = "src"

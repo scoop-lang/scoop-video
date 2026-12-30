@@ -23,7 +23,7 @@ public struct SubtitleTrack(
 )
 
 @Extern(name = "sv_tracks_available")
-private fun available(): Boolean
+private fun available(): Boolean !{}
 
 /** Whether the required FFmpeg libraries can be loaded. */
 public fun subtitleTracksAvailable(): Boolean {
@@ -37,9 +37,10 @@ public fun subtitleTracksAvailable(): Boolean {
  * Run on a worker. Cancellation and a file with no supported tracks both
  * return an empty array. Open and demux errors throw IllegalStateException.
  */
-public fun readSubtitleTracks(path: Path, cancelled: () -> Boolean = { false }): Array<
-    SubtitleTrack
-> {
+public fun <effect E> readSubtitleTracks(
+    path: Path,
+    cancelled: () -> Boolean !E = { false }
+): Array<SubtitleTrack> {
     if (cancelled()) return []
     return SubtitleTrackReader(path).use { reader -> reader.readUntil(None, cancelled) }
 }
@@ -117,9 +118,10 @@ public class SubtitleTrackReader public constructor(path: Path) : Closeable {
      * container order, so a batch can include cues outside that time span.
      * Cancellation returns an empty array and leaves the cursor advanced.
      */
-    public fun readUntil(position: Duration?, cancelled: () -> Boolean = { false }): Array<
-        SubtitleTrack
-    > {
+    public fun <effect E> readUntil(
+        position: Duration?,
+        cancelled: () -> Boolean !E = { false }
+    ): Array<SubtitleTrack> {
         val input = pointer()
         if (tracks.size == 0L) return []
         val limit = position?.inWholeMicroseconds ?: Long.MAX_VALUE
@@ -189,22 +191,22 @@ private struct Sample(
 )
 
 @Extern(name = "sv_tracks_open")
-private fun open(path: Ptr<Byte>): Ptr<Unit>?
+private fun open(path: Ptr<Byte>): Ptr<Unit>? !{}
 
 @Extern(name = "sv_tracks_error")
-private fun error(input: Ptr<Unit>): Ptr<Byte>?
+private fun error(input: Ptr<Unit>): Ptr<Byte>? !{}
 
 @Extern(name = "sv_tracks_count")
-private fun streamCount(input: Ptr<Unit>): Int
+private fun streamCount(input: Ptr<Unit>): Int !{}
 
 @Extern(name = "sv_tracks_info")
-private fun streamInfo(input: Ptr<Unit>, index: Int): TrackInfo
+private fun streamInfo(input: Ptr<Unit>, index: Int): TrackInfo !{}
 
 @Extern(name = "sv_tracks_read")
-private fun read(input: Ptr<Unit>, limit: Long): Sample
+private fun read(input: Ptr<Unit>, limit: Long): Sample !{}
 
 @Extern(name = "sv_tracks_seek")
-private fun seekInput(input: Ptr<Unit>, position: Long)
+private fun seekInput(input: Ptr<Unit>, position: Long) !{}
 
 @Extern(name = "sv_tracks_close")
-private fun closeInput(input: Ptr<Unit>)
+private fun closeInput(input: Ptr<Unit>) !{}
