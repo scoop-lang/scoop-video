@@ -25,12 +25,53 @@ jobs:
   scoop:
     uses: scoop-lang/scoop-base-cones/.github/workflows/latest-scoop.yml@9ddb93a89a7f2fc5e68e9ccea2ea31814faa126558678575b55948f92e71fcdb
 
+  subtitles:
+    needs: scoop
+    if: ${{ !inputs.skip-tests }}
+    runs-on: ubuntu-26.04
+    outputs:
+      portable-only: ${{ steps.scope.outputs.portable-only }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Identify changes limited to the portable subtitle parsers
+        id: scope
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          if [[ "$TAG" == scoop/scoop.video.srt/v* || "$TAG" == scoop/scoop.video.ass/v* ]]; then
+            echo "portable-only=true" >> "$GITHUB_OUTPUT"
+          elif [[ -z "$TAG" && -n "$BASE_SHA" ]] && git diff --quiet "$BASE_SHA" HEAD -- . \
+            ':!scoop.video.srt' ':!scoop.video.ass' ':!README.md' ':!.github/workflows/ci.yml'; then
+            echo "portable-only=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: scoop-lang/scoop-base-cones/.github/actions/install-scoop@9ddb93a89a7f2fc5e68e9ccea2ea31814faa126558678575b55948f92e71fcdb
+        with:
+          version: ${{ needs.scoop.outputs.version }}
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '26'
+      - name: Check formatting and test SRT and ASS on Linux and Wasm GC
+        run: |
+          scoop fmt --check --workspace
+          scoop fmt --check --examples
+          scoopup target add wasm32-unknown-wasmgc --skip-docs
+          subtitles=(-p scoop:scoop.video.srt -p scoop:scoop.video.ass)
+          for target in x86_64-unknown-linux-gnu wasm32-unknown-wasmgc; do
+            scoop pm resolve --target "$target" --purpose test "${subtitles[@]}"
+            scoop pm fetch --locked --target "$target" --purpose test "${subtitles[@]}"
+            scoop test --target "$target" --release --frozen "${subtitles[@]}"
+          done
+
   # The Windows runner repeatedly times out reading large native archives
   # from the registry. Let PM verify them on Linux, then share only PM's
   # compressed inputs within this run. All builds still run on Windows.
   windows-inputs:
-    needs: scoop
-    if: ${{ !inputs.skip-tests }}
+    needs: [scoop, subtitles]
+    if: ${{ !inputs.skip-tests && needs.subtitles.outputs.portable-only != 'true' }}
     runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@v7
@@ -67,8 +108,8 @@ jobs:
           retention-days: 1
 
   sources:
-    needs: [scoop, windows-inputs]
-    if: ${{ !inputs.skip-tests }}
+    needs: [scoop, subtitles, windows-inputs]
+    if: ${{ !inputs.skip-tests && needs.subtitles.outputs.portable-only != 'true' }}
     name: ${{ matrix.target }}
     strategy:
       fail-fast: false
@@ -150,30 +191,15 @@ jobs:
           if [[ "$RUNNER_OS" != macOS ]]; then
             prepare_dependencies --example software --purpose test
           fi
-          subtitles=(-p scoop:scoop.video.srt -p scoop:scoop.video.ass)
           if [[ "$RUNNER_OS" == macOS ]]; then
             retry scoopup target add aarch64-apple-ios aarch64-apple-ios-sim --skip-docs
             for target in aarch64-apple-ios aarch64-apple-ios-sim; do
-              prepare_dependencies --target "$target" --purpose test -p scoop:scoop.ui.video "${subtitles[@]}"
+              prepare_dependencies --target "$target" --purpose test -p scoop:scoop.ui.video
             done
-          elif [[ "$RUNNER_OS" == Linux && "$RUNNER_ARCH" == X64 ]]; then
-            retry scoopup target add wasm32-unknown-wasmgc --skip-docs
-            prepare_dependencies --target wasm32-unknown-wasmgc --purpose test "${subtitles[@]}"
           fi
-      - name: Check sources
+      - name: Check the native video and track sources
         run: |
-          "$DRIVER" fmt --check --workspace
-          "$DRIVER" fmt --check --examples
-          "$DRIVER" check --workspace --tests --release --frozen
-      - if: matrix.target == 'x86_64-unknown-linux-gnu'
-        uses: actions/setup-node@v6
-        with:
-          node-version: '26'
-      - if: matrix.target == 'x86_64-unknown-linux-gnu'
-        name: Run both subtitle parsers without a native toolchain on Wasm GC
-        run: |
-          scoop test --target wasm32-unknown-wasmgc --release --frozen \
-            -p scoop:scoop.video.srt -p scoop:scoop.video.ass
+          "$DRIVER" check --tests --release --frozen -p scoop:scoop.ui.video -p scoop:scoop.video.tracks
       - if: runner.os == 'macOS'
         name: Run embedded subtitle tests from the standalone source archive
         run: |
@@ -183,11 +209,11 @@ jobs:
           zstd -dc "$stage/package/scoop/scoop.video.tracks/"*.tar.zst | tar -xf - -C "$stage/standalone"
           scoop test "$stage/standalone" --release
       - if: runner.os == 'macOS'
-        name: Compile and link the video and subtitle suites for iPhone and Simulator
+        name: Compile and link the video suite for iPhone and Simulator
         run: |
           for target in aarch64-apple-ios aarch64-apple-ios-sim; do
             scoop test --target "$target" --ios-deployment-target 17.4 --release --no-run --frozen \
-              -p scoop:scoop.ui.video -p scoop:scoop.video.srt -p scoop:scoop.video.ass
+              -p scoop:scoop.ui.video
           done
       - if: runner.os == 'Windows'
         name: Build, test and package the Windows release demo
@@ -257,15 +283,16 @@ jobs:
             tail -100 "$log"
             exit 1
           fi
-          SCOOP_VIDEO_TEST_VULKAN=1 scoop test --workspace --release --frozen
+          SCOOP_VIDEO_TEST_VULKAN=1 scoop test --release --frozen -p scoop:scoop.ui.video -p scoop:scoop.video.tracks
           scoop test --example software --release --frozen
       - if: runner.os != 'Linux'
         name: Run tests that do not require a Metal or D3D12 device
         run: |
           flags=()
           if [[ -n "${FFMPEG_LIB:-}" ]]; then flags+=(--library-path "$FFMPEG_LIB"); fi
-          for filter in scoop.video. DecoderTest SynchronizationTest VideoControllerTest VideoOverlayTest cpuControllerAdvancesWithoutAWindow; do
-            "$DRIVER" test --workspace --release --frozen "${flags[@]}" --filter "$filter"
+          "$DRIVER" test -p scoop:scoop.video.tracks --release --frozen "${flags[@]}"
+          for filter in DecoderTest SynchronizationTest VideoControllerTest VideoOverlayTest cpuControllerAdvancesWithoutAWindow; do
+            "$DRIVER" test -p scoop:scoop.ui.video --release --frozen "${flags[@]}" --filter "$filter"
           done
           if [[ "$RUNNER_OS" == Windows ]]; then
             "$DRIVER" test --example software --release --frozen "${flags[@]}" --filter SoftwareDecoderTest

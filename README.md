@@ -327,14 +327,14 @@ scoop test --example software --release --ignored \
 
 CI 和 Release 每次运行都从[官网发行索引](https://release.scoop-lang.org/latest.toml)读取一次最新版本，测试、打包和发布共用这一版 Scoop。CI 先用 `pm resolve` 根据当前工具链调整工作目录里的 `Cone.lock`，优先沿用兼容的依赖版本。随后用 `pm fetch --locked` 下载对应平台的原生库，再以 `--frozen` 构建和测试。
 
-[CI](.github/workflows/ci.yml) 在 PR 和推送到 `main` 时运行。Linux x86-64 和 ARM64、macOS ARM64 和 Windows x64 作业检查格式和组件、构建 release demo 并运行测试。
+[CI](.github/workflows/ci.yml) 在 PR 和推送到 `main` 时运行。Linux x86-64 作业检查格式，在 Linux 和 Wasm GC 上运行 SRT 和 ASS 解析器测试。只改动这两个纯 Scoop 库、根 README 或 CI 工作流时，CI 只使用 Linux。涉及原生组件、公共构建输入或无法判断范围时，CI 在 Linux x86-64 和 ARM64、macOS ARM64 和 Windows x64 上验证原生组件与演示应用。
 
-- Linux 用 headless Weston 和 Mesa 运行窗口播放、进度条交互、Vulkan 双平面复制及着色器测试。x86-64 作业还在 Wasm GC 上运行 SRT 和 ASS 测试。
-- macOS 和 Windows 运行字幕库和不依赖 Metal 或 D3D12 设备的解码测试。Windows 还使用与仓库头文件匹配的 FFmpeg 9.0.2 运行软件解码测试。
-- macOS 作业还交叉编译并链接 iOS 真机和模拟器的组件、SRT 和 ASS 测试。模拟器播放测试在本机检查 AVFoundation 定位前后的 Metal 像素。
+- Linux 用 headless Weston 和 Mesa 运行窗口播放、进度条交互、Vulkan 双平面复制及着色器测试。
+- macOS 和 Windows 运行 FFmpeg 字幕轨道读取测试和不依赖 Metal 或 D3D12 设备的解码测试。Windows 还使用与仓库头文件匹配的 FFmpeg 9.0.2 运行软件解码测试。
+- macOS 作业还交叉编译并链接 iOS 真机和模拟器的视频组件测试。模拟器播放测试在本机检查 AVFoundation 定位前后的 Metal 像素。
 - 真实音频输出设备用例保留为本地 `--ignored` 测试。
 
-CI 用 Scoop PM 为 `scoop.ui.video`、`scoop.video.srt`、`scoop.video.ass`、`scoop.video.tracks` 分别生成独立的候选源码包和索引，复用 `scoop-base-cones` 的脚本在本地模拟 S3 发布、重试和冲突。可以从 Actions 下载 `registry-candidate`。手动运行 [Release](.github/workflows/release.yml) 并输入形如 `scoop/scoop.ui.video/v0.2.0` 的标签，可为所选 Git ref 预演打包。预演不读取发布凭据，也不写入 R2。
+CI 用 Scoop PM 为 `scoop.ui.video`、`scoop.video.srt`、`scoop.video.ass`、`scoop.video.tracks` 分别生成独立的候选源码包和索引，复用 `scoop-base-cones` 的脚本在本地模拟 S3 发布、重试和冲突。可以从 Actions 下载 `registry-candidate`。SRT 和 ASS 标签只使用 Linux 验证和打包。手动运行 [Release](.github/workflows/release.yml) 并输入形如 `scoop/scoop.ui.video/v0.2.0` 的标签，可为所选 Git ref 预演打包。预演不读取发布凭据，也不写入 R2。
 
 正式发布前，在仓库 **Settings → Secrets and variables → Actions** 配置 secrets `R2_ACCESS_KEY_ID`、`R2_SECRET_ACCESS_KEY` 和 variables `R2_ENDPOINT_URL`、`R2_BUCKET_NAME`。空值或 `REPLACE_ME` 会阻止上传。
 
