@@ -114,7 +114,8 @@ private class WindowsFrameProbe : ApplicationHandler {
 }
 
 @Extern(name = "SendMessageW")
-private fun sendMessage(window: Ptr<Unit>, message: Int, wParam: Long, lParam: Long): Long
+private fun sendMessage(window: Ptr<Unit>, message: Int, wParam: Long, lParam: Long): Long !{}
 
 @Extern(name = "DwmGetWindowAttribute")
 private fun getWindowAttribute(window: Ptr<Unit>, attribute: Int, value: Ptr<Int>, size: Int): Int
+    !{}

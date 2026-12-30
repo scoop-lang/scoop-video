@@ -90,22 +90,22 @@ public class SystemAudioDecoder public constructor(source: Path) : AudioDecoder 
 }
 
 @Extern(name = "sv_audio_open")
-private fun openAudio(path: Ptr<Byte>): Ptr<Unit>
+private fun openAudio(path: Ptr<Byte>): Ptr<Unit> !{}
 
 @Extern(name = "sv_audio_close")
-private fun closeAudio(reader: Ptr<Unit>)
+private fun closeAudio(reader: Ptr<Unit>) !{}
 
 @Extern(name = "sv_audio_status")
-private fun audioStatus(reader: Ptr<Unit>): Int
+private fun audioStatus(reader: Ptr<Unit>): Int !{}
 
 @Extern(name = "sv_audio_error")
-private fun audioError(reader: Ptr<Unit>): Ptr<Byte>?
+private fun audioError(reader: Ptr<Unit>): Ptr<Byte>? !{}
 
 @Extern(name = "sv_audio_start")
-private fun startAudio(reader: Ptr<Unit>, frame: Long)
+private fun startAudio(reader: Ptr<Unit>, frame: Long) !{}
 
 @Extern(name = "sv_audio_stop")
-private fun stopAudio(reader: Ptr<Unit>)
+private fun stopAudio(reader: Ptr<Unit>) !{}
 
 @Extern(name = "sv_audio_read")
-private fun readAudio(reader: Ptr<Unit>, samples: Ptr<Float>, capacity: Int): AudioBlock
+private fun readAudio(reader: Ptr<Unit>, samples: Ptr<Float>, capacity: Int): AudioBlock !{}

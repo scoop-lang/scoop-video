@@ -54,7 +54,11 @@ internal class Demo(initial: Array<Path>, scope: ComponentScope, backend: Backen
     val captions = CaptionPainter(scope)
     private val files = scope.fileDialogController()
 
-    fun open(append: Boolean, subtitle: Boolean = false, failed: (String) -> Unit) {
+    fun open(
+        append: Boolean,
+        subtitle: Boolean = false,
+        failed: (String) -> Unit !{Throw<Throwable>}
+    ) {
         val options = if (subtitle)
             OpenFileOptions(
                 title = Some("载入字幕"),

@@ -164,4 +164,4 @@ internal class HardwareVideoFrame(
 }
 
 @Extern(name = "sv_hardware_release")
-private fun releaseHardware(frame: Ptr<Unit>)
+private fun releaseHardware(frame: Ptr<Unit>) !{}

@@ -162,25 +162,25 @@ private struct SoftwareAudio(
 )
 
 @Extern(name = "sv_software_open")
-private fun openInput(path: Ptr<Byte>, audio: Boolean): Ptr<Unit>?
+private fun openInput(path: Ptr<Byte>, audio: Boolean): Ptr<Unit>? !{}
 
 @Extern(name = "sv_software_status")
-private fun inputStatus(input: Ptr<Unit>): Int
+private fun inputStatus(input: Ptr<Unit>): Int !{}
 
 @Extern(name = "sv_software_error")
-private fun inputError(input: Ptr<Unit>): Ptr<Byte>
+private fun inputError(input: Ptr<Unit>): Ptr<Byte> !{}
 
 @Extern(name = "sv_software_duration")
-private fun inputDuration(input: Ptr<Unit>): Double
+private fun inputDuration(input: Ptr<Unit>): Double !{}
 
 @Extern(name = "sv_software_seek")
-private fun seekInput(input: Ptr<Unit>, time: Long): Int
+private fun seekInput(input: Ptr<Unit>, time: Long): Int !{}
 
 @Extern(name = "sv_software_video")
-private fun readVideo(input: Ptr<Unit>): SoftwareVideo
+private fun readVideo(input: Ptr<Unit>): SoftwareVideo !{}
 
 @Extern(name = "sv_software_audio")
-private fun readAudio(input: Ptr<Unit>): SoftwareAudio
+private fun readAudio(input: Ptr<Unit>): SoftwareAudio !{}
 
 @Extern(name = "sv_software_close")
-private fun closeInput(input: Ptr<Unit>)
+private fun closeInput(input: Ptr<Unit>) !{}

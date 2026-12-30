@@ -13,11 +13,20 @@ authors = { workspace = true }
 repository = { workspace = true }
 homepage = { workspace = true }
 documentation = { workspace = true }
+supported-targets = [
+    "aarch64-apple-darwin",
+    "aarch64-unknown-linux-gnu",
+    "x86_64-apple-darwin",
+    "x86_64-pc-windows-msvc-ucrt",
+    "x86_64-unknown-linux-gnu",
+    "x86_64-w64-windows-llvm-mingw-msvcrt",
+    "x86_64-w64-windows-llvm-mingw-ucrt",
+]
 
 [dependencies]
 "scoop:scoop.core" = "0.1.0"
-"scoop:scoop.std" = "0.1.0"
-"scoop:scoop.platform" = "0.1.0"
+"scoop:scoop.std" = "0.2.0"
+"scoop:scoop.platform" = "0.2.0"
 
 [test-dependencies]
 "scoop:scoop.test" = "0.1.0"

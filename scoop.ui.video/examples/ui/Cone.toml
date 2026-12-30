@@ -8,11 +8,11 @@ kind = "executable"
 
 [dependencies]
 "scoop:scoop.core" = "0.1.0"
-"scoop:scoop.platform" = "0.1.0"
-"scoop:scoop.surface" = "0.1.0"
-"scoop:scoop.ui" = "0.1.0"
+"scoop:scoop.platform" = "0.2.0"
+"scoop:scoop.surface" = "0.2.0"
+"scoop:scoop.ui" = "0.2.0"
 "scoop:scoop.ui.video" = { workspace = true }
-"scoop:scoop.window" = "0.1.0"
+"scoop:scoop.window" = "0.2.0"
 
 [[native.sources]]
 path = "native/recording.m"

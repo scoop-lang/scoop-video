@@ -41,7 +41,7 @@ public class VideoController public constructor(
     private var selected = Duration.ZERO
     internal var native: Ptr<Unit>? = None
     internal var failure: String? = None
-    internal var wake: () -> Unit = {}
+    internal var wake: () -> Unit !{Throw<Throwable>} = {}
     internal val startPlaying: Boolean get() = wantsPlay && !finished
 
     public var syncPolicy: VideoSyncPolicy = syncPolicy
@@ -322,23 +322,27 @@ public class VideoPlayerOptions public constructor() {
     public var audioDecoder: AudioDecoderFactory? = None
     public var syncPolicy: VideoSyncPolicy = { context -> audioClockSync(context) }
     public val overlays: ArrayList<VideoOverlay> = ArrayList<VideoOverlay>()
-    public var onFrame: (VideoPlaybackSnapshot) -> Unit = { _ -> }
-    public var onEnded: () -> Unit = {}
-    public var onError: (String) -> Unit = { message -> throw IllegalStateException(Some(message)) }
+    public var onFrame: (VideoPlaybackSnapshot) -> Unit !{Throw<Throwable>} = { _ -> }
+    public var onEnded: () -> Unit !{Throw<Throwable>} = {}
+    public var onError: (String) -> Unit !{Throw<Throwable>} = { message ->
+        throw IllegalStateException(Some(message))
+    }
 }
 
-public fun videoPlayer(source: Path, configure: VideoPlayerOptions.() -> Unit = {}): View =
-    playerView(source, None, configure)
+public fun <effect E> videoPlayer(
+    source: Path,
+    configure: VideoPlayerOptions.() -> Unit !E = {}
+): View = playerView(source, None, configure)
 
-public fun videoPlayer(
+public fun <effect E> videoPlayer(
     controller: VideoController,
-    configure: VideoPlayerOptions.() -> Unit = {}
+    configure: VideoPlayerOptions.() -> Unit !E = {}
 ): View = playerView(controller.source, Some(controller), configure)
 
-private fun playerView(
+private fun <effect E> playerView(
     source: Path,
     controller: VideoController?,
-    configure: VideoPlayerOptions.() -> Unit
+    configure: VideoPlayerOptions.() -> Unit !E
 ): View {
     val options = VideoPlayerOptions()
     options.configure()

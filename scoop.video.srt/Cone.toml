@@ -16,7 +16,7 @@ documentation = { workspace = true }
 
 [dependencies]
 "scoop:scoop.core" = "0.1.0"
-"scoop:scoop.std" = "0.1.0"
+"scoop:scoop.std" = "0.2.0"
 
 [test-dependencies]
 "scoop:scoop.test" = "0.1.0"

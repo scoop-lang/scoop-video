@@ -42,13 +42,13 @@ internal fun openVulkan(
     device: Ptr<Unit>,
     queue: Ptr<Unit>,
     family: UInt
-): Ptr<Unit>?
+): Ptr<Unit>? !{}
 
 @Extern(name = "sv_vulkan_render_node")
-internal fun vulkanRenderNode(vulkan: Ptr<Unit>): Ptr<Unit>
+internal fun vulkanRenderNode(vulkan: Ptr<Unit>): Ptr<Unit> !{}
 
 @Extern(name = "sv_vulkan_bind")
-private fun bindPlanes(vulkan: Ptr<Unit>, frame: Ptr<Unit>): VulkanPlanes
+private fun bindPlanes(vulkan: Ptr<Unit>, frame: Ptr<Unit>): VulkanPlanes !{}
 
 @Extern(name = "sv_vulkan_close")
-internal fun closeVulkan(vulkan: Ptr<Unit>)
+internal fun closeVulkan(vulkan: Ptr<Unit>) !{}

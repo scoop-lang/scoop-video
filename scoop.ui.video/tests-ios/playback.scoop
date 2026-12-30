@@ -54,7 +54,11 @@ private class ApplePlaybackTest {
                         return@withCString createString(None, name, 0x08000100u)
                     }
                 }
-            val notify = foreignCallback<(Ptr<Unit>) -> Int>({ 0 }, 0, ForeignCallbackMode.Reusable)
+            val notify = foreignCallback<(Ptr<Unit>) -> Int !{Throw<Throwable>}>(
+                { 0 },
+                0,
+                ForeignCallbackMode.Reusable
+            )
             try {
                 SystemVideoDecoder(VideoDecoderContext(path, Some(device), notify))
                     .use { decoder ->
@@ -110,10 +114,10 @@ private class ApplePlaybackTest {
 }
 
 @Extern(name = "CFStringCreateWithCString")
-private fun createString(allocator: Ptr<Unit>?, name: Ptr<Int8>, encoding: UInt): Ptr<Unit>
+private fun createString(allocator: Ptr<Unit>?, name: Ptr<Int8>, encoding: UInt): Ptr<Unit> !{}
 
 @Extern(name = "CFRunLoopRunInMode")
-private fun runLoop(mode: Ptr<Unit>, seconds: Double, returnAfterSourceHandled: Boolean): Int
+private fun runLoop(mode: Ptr<Unit>, seconds: Double, returnAfterSourceHandled: Boolean): Int !{}
 
 @Extern(name = "CFRelease")
-private fun releaseString(value: Ptr<Unit>)
+private fun releaseString(value: Ptr<Unit>) !{}

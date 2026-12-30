@@ -30,4 +30,4 @@ internal fun Window.setPlayerTitleHidden(hidden: Boolean) {
 }
 
 @Extern(name = "scoop_video_demo_buttons_hidden")
-private fun setButtonsHidden(window: Ptr<Unit>, hidden: Int)
+private fun setButtonsHidden(window: Ptr<Unit>, hidden: Int) !{}

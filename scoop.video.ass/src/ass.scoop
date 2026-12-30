@@ -70,8 +70,6 @@ private class Fields(format: String) {
     }
 }
 
-private val defaultEvents = Fields("layer,start,end,style,name,marginl,marginr,marginv,effect,text")
-
 /**
  * Parses an ASS or SSA script or a Matroska CodecPrivate header. Only Dialogue
  * events in [Events] are returned. Broken lines are skipped independently.
@@ -83,7 +81,7 @@ public class AssScript public constructor(source: String) {
     private fun parse(source: String): Array<AssCue> {
         val result = ArrayList<AssCue>()
         var section = ""
-        var events = defaultEvents
+        var events = Fields("layer,start,end,style,name,marginl,marginr,marginv,effect,text")
         var styleFields: Fields? = None
         for (raw in source.removePrefix("\u{feff}").lines()) {
             val line = raw.trim()

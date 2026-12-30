@@ -16,7 +16,8 @@ private fun queueCapacity(frame: VideoFrame): Long {
 }
 
 /** A blocking reader with bounded read-ahead. Poll transfers only frames due for presentation. */
-public class AsyncVideoDecoder public constructor(create: () -> VideoReader) : VideoDecoder {
+public class AsyncVideoDecoder public constructor(create: () -> VideoReader !{Throw<Throwable>}) :
+    VideoDecoder {
     private val lock = Mutex()
     private val changed = ConditionVariable(lock)
     private var request = VideoDecodeRequest(Duration.ZERO, false, 0L, Duration.ZERO)
@@ -100,7 +101,7 @@ public class AsyncVideoDecoder public constructor(create: () -> VideoReader) : V
         return if (request.playing) frames.size >= capacity else frames.size > 0L
     }
 
-    private fun run(create: () -> VideoReader) {
+    private fun run(create: () -> VideoReader !{Throw<Throwable>}) {
         var reader: VideoReader? = None
         var revision = -1L
         var previous: Duration? = None

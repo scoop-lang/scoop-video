@@ -8,7 +8,7 @@ import scoop.ui.video.*
 import scoop.window.*
 
 @Extern(name = "sv_enable_ui_recording")
-private fun enableRecording(): Boolean
+private fun enableRecording(): Boolean !{}
 
 private class Probe(
     private val source: Path,

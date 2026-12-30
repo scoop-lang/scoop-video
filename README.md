@@ -62,7 +62,7 @@ Demo 默认先用 AVFoundation。视频轨无法解码、首帧前发生错误�
 
 ### iOS 与模拟器
 
-支持 ARM64 真机 `aarch64-apple-ios` 和 Apple Silicon 模拟器 `aarch64-apple-ios-sim`。用 Xcode 和 iOS 17.4 或更高的部署版本构建宿主。新建项目可用 `scoop-ios` 0.1.1 的默认配置。已有项目请核对 `ios/App.xcconfig` 中的 `IPHONEOS_DEPLOYMENT_TARGET`。
+支持 ARM64 真机 `aarch64-apple-ios` 和 Apple Silicon 模拟器 `aarch64-apple-ios-sim`。用 Xcode 和 iOS 17.4 或更高的部署版本构建宿主。新建项目可用 `scoop-ios` 0.2.0 的默认配置。已有项目请核对 `ios/App.xcconfig` 中的 `IPHONEOS_DEPLOYMENT_TARGET`。
 
 在应用中使用下方的 [VideoController 和 videoPlayer](#组件与控制器)。AVFoundation 提供视频帧和音轨，Metal 显示 NV12 画面。音频输出使用 `scoop.audio`，宿主管理 `AVAudioSession` 的类别和激活状态。iOS 构建不包含桌面 Demo 和 FFmpeg 后端。
 
@@ -168,28 +168,30 @@ Windows x64 需要安装 Visual Studio 的「使用 C++ 的桌面开发」工作
 
 ### 打包 Demo
 
-先用 `scoop install scoop:scoop-bundle:0.1.1` 安装打包工具，Windows 将命令中的 `scoop` 换成 `sco`。三个桌面平台共用 [Bundle.toml](scoop.ui.video/examples/demo/Bundle.toml)。在目标系统上准备好上面的构建依赖后，从仓库根目录运行对应命令。打包工具会构建 release 版本，并打印 `target/bundle/` 下的完整产物路径。
+先用 `scoop install scoop:scoop-bundle:0.2.0` 安装打包工具，Windows 将命令中的 `scoop` 换成 `sco`。三个桌面平台共用 [Bundle.toml](scoop.ui.video/examples/demo/Bundle.toml)。在目标系统上准备好上面的构建依赖后，从仓库根目录运行对应命令。打包工具会构建 release 版本，并打印 `target/bundle/` 下的完整产物路径。
 
 | 平台 | 打包命令 | 产物 |
 | --- | --- | --- |
 | macOS | `scripts/bundle-macos.sh --locked` | `Scoop Video.app` |
-| Ubuntu 26.04 x86-64 | `scoop bundle scoop.ui.video/examples/demo --locked` | `video-demo_0.1.3-1_amd64.deb` |
-| Ubuntu 26.04 ARM64 | `scoop bundle scoop.ui.video/examples/demo --locked` | `video-demo_0.1.3-1_arm64.deb` |
-| Windows x64（PowerShell） | `.\scripts\build-windows.ps1 -Bundle` | `video-demo-0.1.3-x86_64.exe` |
+| Ubuntu 26.04 x86-64 | `scoop bundle scoop.ui.video/examples/demo --locked` | `video-demo_0.2.0-1_amd64.deb` |
+| Ubuntu 26.04 ARM64 | `scoop bundle scoop.ui.video/examples/demo --locked` | `video-demo_0.2.0-1_arm64.deb` |
+| Windows x64（PowerShell） | `.\scripts\build-windows.ps1 -Bundle` | `video-demo-0.2.0-x86_64.exe` |
 
 - **macOS** [打包脚本](scripts/bundle-macos.sh)从 `brew --prefix ffmpeg` 或环境变量 `FFMPEG_DIR` 指定的安装目录取库。脚本在 `build/macos` 准备五个动态库的实体文件与随附的许可文件，再调用 `scoop bundle` 收集间接依赖、改写加载路径并生成适合本机测试的 ad-hoc 签名。请使用脚本完成准备和打包。
-- **Ubuntu** 打包前额外运行 `sudo apt-get install -y patchelf dpkg imagemagick`。在产物目录用 `sudo apt install ./video-demo_0.1.3-1_amd64.deb` 安装，APT 会一并安装运行库。安装后可从应用菜单启动 Scoop Video，或运行 `video-demo`。其他发行版需按其 FFmpeg 等库的 ABI 调整 `bundle.linux.deb.depends`。
+- **Ubuntu** 打包前额外运行 `sudo apt-get install -y patchelf dpkg imagemagick`。在产物目录用 `sudo apt install ./video-demo_0.2.0-1_amd64.deb` 安装，APT 会一并安装运行库。安装后可从应用菜单启动 Scoop Video，或运行 `video-demo`。其他发行版需按其 FFmpeg 等库的 ABI 调整 `bundle.linux.deb.depends`。
 - **Windows** 脚本先链接 FFmpeg，再将播放器、五个 DLL 和共享构建提供的许可证与说明文件打进当前用户的 NSIS 安装包。脚本优先使用 `PATH` 中的 `makensis.exe`，缺少时下载 NSIS 3.13，校验 SHA-256 后缓存到 `build\deps`。普通构建无需 NSIS。
 
 ### 组件依赖
 
-在应用的 `Cone.toml` 中按需添加依赖。视频组件会自动引入支持 iOS 的 `scoop.audio` 0.1.8。
+在应用的 `Cone.toml` 中按需添加依赖。视频组件会自动引入支持 iOS 的 `scoop.audio` 0.2.0。
 
 ~~~toml
 [dependencies]
-"scoop:scoop.ui.video" = "0.1.3"
-"scoop:scoop.video.srt" = "0.1.3"
-"scoop:scoop.video.ass" = "0.1.3"
+"scoop:scoop.ui.video" = "0.2.0"
+"scoop:scoop.video.srt" = "0.2.0"
+"scoop:scoop.video.ass" = "0.2.0"
+# Desktop only, for embedded subtitles
+"scoop:scoop.video.tracks" = "0.2.0"
 ~~~
 
 ## 组件与控制器
@@ -260,7 +262,7 @@ syncPolicy(PlaybackSyncContext) 返回 PlaybackSyncDecision。上下文含墙钟
 
 ## 字幕、弹幕和多个浮层
 
-下列 Cone 均可独立使用，无需依赖 `scoop.ui.video`。Registry 上的 SRT 和 ASS 解析器是纯 Scoop 库，无原生依赖，也不限制目标平台。读取内嵌字幕的 `scoop.video.tracks` 依赖 FFmpeg，可从本仓库引用。时间区间包含起点、不含终点。[Demo 加载与选轨](scoop.ui.video/examples/demo/src/subtitles.scoop) 和 [绘制](scoop.ui.video/examples/demo/src/captions.scoop) 展示了如何将格式数据关联到播放快照。
+下列 Cone 均可独立使用，无需依赖 `scoop.ui.video`。Registry 上的 SRT 和 ASS 解析器是纯 Scoop 库，无原生依赖，也不限制目标平台。读取内嵌字幕的 `scoop.video.tracks` 可直接从 Registry 安装，支持 macOS、Linux 和 Windows，运行时需有 FFmpeg。时间区间包含起点、不含终点。[Demo 加载与选轨](scoop.ui.video/examples/demo/src/subtitles.scoop) 和 [绘制](scoop.ui.video/examples/demo/src/captions.scoop) 展示了如何将格式数据关联到播放快照。
 
 | 库 | 主要接口 |
 | --- | --- |
@@ -332,15 +334,15 @@ CI 和 Release 每次运行都从[官网发行索引](https://release.scoop-lang
 - macOS 作业还交叉编译并链接 iOS 真机和模拟器的组件、SRT 和 ASS 测试。模拟器播放测试在本机检查 AVFoundation 定位前后的 Metal 像素。
 - 真实音频输出设备用例保留为本地 `--ignored` 测试。
 
-CI 用 Scoop PM 为 `scoop.ui.video`、`scoop.video.srt`、`scoop.video.ass` 分别生成独立的候选源码包和索引，复用 `scoop-base-cones` 的脚本在本地模拟 S3 发布、重试和冲突。可以从 Actions 下载 `registry-candidate`。手动运行 [Release](.github/workflows/release.yml) 并输入形如 `scoop/scoop.ui.video/v0.1.3` 的标签，可为所选 Git ref 预演打包。预演不读取发布凭据，也不写入 R2。
+CI 用 Scoop PM 为 `scoop.ui.video`、`scoop.video.srt`、`scoop.video.ass`、`scoop.video.tracks` 分别生成独立的候选源码包和索引，复用 `scoop-base-cones` 的脚本在本地模拟 S3 发布、重试和冲突。可以从 Actions 下载 `registry-candidate`。手动运行 [Release](.github/workflows/release.yml) 并输入形如 `scoop/scoop.ui.video/v0.2.0` 的标签，可为所选 Git ref 预演打包。预演不读取发布凭据，也不写入 R2。
 
 正式发布前，在仓库 **Settings → Secrets and variables → Actions** 配置 secrets `R2_ACCESS_KEY_ID`、`R2_SECRET_ACCESS_KEY` 和 variables `R2_ENDPOINT_URL`、`R2_BUCKET_NAME`。空值或 `REPLACE_ME` 会阻止上传。
 
-先将根 [Cone.toml](Cone.toml) 中的工作区版本和本地依赖版本一起更新，刷新 `Cone.lock` 并合入 `main`。在对应提交上推送与包版本一致的标签，例如发布 `0.1.3` 时运行以下命令。
+先将根 [Cone.toml](Cone.toml) 中的工作区版本和本地依赖版本一起更新，刷新 `Cone.lock` 并合入 `main`。在对应提交上推送与包版本一致的标签，例如发布 `0.2.0` 时运行以下命令。
 
 ~~~sh
-for name in scoop.ui.video scoop.video.srt scoop.video.ass; do
-  tag="scoop/$name/v0.1.3"
+for name in scoop.ui.video scoop.video.srt scoop.video.ass scoop.video.tracks; do
+  tag="scoop/$name/v0.2.0"
   git tag "$tag" && git push origin "refs/tags/$tag" || exit 1
 done
 ~~~
